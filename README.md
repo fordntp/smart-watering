@@ -71,3 +71,14 @@ npm run build
 ทดสอบ logic, database schema (ถ้ามี test:db), website build. ไม่ใช่การยืนยันความปลอดภัยทางไฟฟ้า. ยังไม่ได้เชื่อมบัญชี Supabase จริงหรือทดสอบ C++ กับบอร์ดจริง. ไม่มีการ flash หรือเปลี่ยน firmware เดิม.
 
 ก่อนใช้งานจริง: ยืนยัน wiring, ทดลองอย่างปลอดภัยโดยไม่มีโหลด, วัดไฟ 5V/3.3V, calibrate sensor, test RTC power loss, Wi-Fi drop, relay default state, maximum runtime, physical cutoff, restore backup. เพิ่ม rate limit, history retention และ review auth/ownership ใน environment จริง.
+
+## Cloud simulator · mock-002
+
+Run supabase/cloud_mock.sql once on a dedicated project after schema.sql and provisioning a virtual device mock-002 named Mock Device… . Already installed on the original instance. Do not reuse this ID for hardware or run the Node simulator against it.
+Supabase Cron runs sw_sim.tick() every 5 seconds independently of the browser. This simulates the database side of the device protocol via sw_sync, skipping HTTP and firmware. Each tick updates telemetry, with readings archived every five minutes. The dashboard polls every four seconds. Short pulses may only appear in command history. Soil rises 0.8 percentage points per simulated watering second and falls 2 points per idle hour. Starts run one at a time with a five-second cooldown. Scheduled starts use Bangkok time once per schedule ID per day, with the same 45-second queue expiry as manual starts. Offline minutes are skipped. A second job removes only these two jobs' run logs older than one day. Command and sensor history are retained.
+
+To pause, wait until both channels are off, then run in SQL Editor:
+```sql
+select cron.alter_job(jobid, active := false) from cron.job where jobname='sw-mock-002';
+```
+Use true to resume. Changing the device owner or rotating its token stops simulated updates. Check cron.job_run_details if last_seen becomes stale.
