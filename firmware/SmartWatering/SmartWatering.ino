@@ -16,7 +16,9 @@ RtcDS1302<ThreeWire>* rtc=nullptr;
 BearSSL::X509List* ca=nullptr;
 StaticJsonDocument<4096> schedules;
 StaticJsonDocument<1024> runLedger;
-bool fsOK=false, active=false, rtcValid=false;
+String scheduleFile;
+const char* schedulePath=nullptr;
+bool matched=false, fsOK=false, active=false, rtcValid=false;
 int activeChannel=0;
 unsigned long activeSince=0,activeLength=0,lastPoll=0,lastStop=0,lastWifi=0;
 String currentCommand="",ackId="",ackStatus="";
@@ -25,7 +27,7 @@ int soilRaw=-1;
 const int relayPins[]={RELAY_1,RELAY_2};
 
 bool pinsOK(){
- if(!HARDWARE_CONFIRMED || !RTC_CONFIRMED) return false;
+ if(LAYOUT==Layout::LOCKED || !HARDWARE_CONFIRMED || !RTC_CONFIRMED) return false;
  int pins[]={RELAY_1,RELAY_2,DHT_PIN,RTC_IO,RTC_SCLK,RTC_CE};
  for(int i=0;i<6;i++){
   if(pins[i]<0||pins[i]>16||(pins[i]>=6&&pins[i]<=11))return false;
@@ -34,6 +36,7 @@ bool pinsOK(){
  return true;
 }
 void writeRelay(int channel,bool on){
+ if(LAYOUT==Layout::SINGLE_PUMP && channel==2)return;
  if(!pinsOK() || channel<1 || channel>2)return;
  digitalWrite(relayPins[channel-1],(on==RELAY_ACTIVE_LOW)?LOW:HIGH);
 }
@@ -54,13 +57,18 @@ void loadJson(const char* path,JsonDocument& data){
  if(!fsOK||!LittleFS.exists(path))return;
  File f=LittleFS.open(path,"r");if(!f||deserializeJson(data,f)){data.clear();fsOK=false;}f.close();
 }
+void driveCycle(unsigned long elapsed){
+ Outputs o=outputs(LAYOUT,activeChannel,elapsed,activeLength,VALVE_LEAD_MS,VALVE_TAIL_MS);
+ if(!o.one&&!o.two){off();return;}
+ writeRelay(1,o.one);writeRelay(2,o.two);
+}
 bool startRun(int channel,int seconds,const String& id){
- if(!pinsOK()||!fsOK||active||channel<1||channel>2||seconds<1||seconds>30||millis()-lastStop<MIN_REST_MS)return false;
+ if(!pinsOK()||!fsOK||active||!permits(LAYOUT,channel)||seconds<1||seconds>30||millis()-lastStop<MIN_REST_MS)return false;
  off();activeChannel=channel;activeSince=millis();activeLength=min((unsigned long)seconds*1000,MAX_RUN_MS);
- currentCommand=id;active=true;writeRelay(channel,true);return true;
+ currentCommand=id;active=true;driveCycle(0);return true;
 }
 void readSensors(){
- if(!HARDWARE_CONFIRMED)return;
+ if(!pinsOK())return;
  airTemp=dht.readTemperature();airHumidity=dht.readHumidity();soilRaw=analogRead(SOIL_PIN);
 }
 bool readClock(RtcDateTime& now){
@@ -69,7 +77,7 @@ bool readClock(RtcDateTime& now){
  return now.IsValid()&&now.Year()>=2026&&now.Year()<=2099;
 }
 void scheduleTick(){
- if(!pinsOK()||!fsOK||active||millis()-lastStop<MIN_REST_MS)return;
+ if(!matched||!pinsOK()||!fsOK||active||millis()-lastStop<MIN_REST_MS)return;
  RtcDateTime n;rtcValid=readClock(n);if(!rtcValid)return;
  char hhmm[6];snprintf(hhmm,sizeof(hhmm),"%02u:%02u",n.Hour(),n.Minute());
  char day[11];snprintf(day,sizeof(day),"%04u-%02u-%02u",n.Year(),n.Month(),n.Day());
@@ -92,7 +100,7 @@ bool validSchedules(JsonVariant v){
  for(JsonObject s:v.as<JsonArray>()){
   const char* id=s["id"]|"";const char* t=s["time"]|"";
   int ch=s["channel"]|0, sec=s["duration"]|0;
-  if(!strlen(id)||strlen(id)>64||strlen(t)!=5||t[2]!=':'||ch<1||ch>2||sec<1||sec>30||!s["enabled"].is<bool>()||!s["days"].is<JsonArray>())return false;
+  if(!strlen(id)||strlen(id)>64||strlen(t)!=5||t[2]!=':'||!permits(LAYOUT,ch)||sec<1||sec>30||!s["enabled"].is<bool>()||!s["days"].is<JsonArray>())return false;
   if(!isdigit(t[0])||!isdigit(t[1])||!isdigit(t[3])||!isdigit(t[4])||atoi(t)>23||atoi(t+3)>59)return false;
   for(int d:s["days"].as<JsonArray>())if(d<0||d>6)return false;
  }
@@ -110,6 +118,7 @@ void syncCloud(){
   reading["soil"]=constrain(100.0*(soilRaw-SOIL_DRY_RAW)/(SOIL_WET_RAW-SOIL_DRY_RAW),0.0,100.0);
  else reading["soil"]=nullptr;
  JsonArray states=req.createNestedArray("relays");states.add(false);states.add(false);
+ req["profile"]=layoutName(LAYOUT);
  req["rtc_valid"]=rtcValid;req["ready"]=pinsOK()&&fsOK&&millis()-lastStop>=MIN_REST_MS;
  if(ackId.length()){JsonObject a=req.createNestedObject("ack");a["id"]=ackId;a["status"]=ackStatus;}
  String payload;serializeJson(req,payload);
@@ -118,12 +127,15 @@ void syncCloud(){
  if(!http.begin(client,API_URL))return;
  http.addHeader("Content-Type","application/json");http.addHeader("X-Device-Id",DEVICE_ID);http.addHeader("X-Device-Token",DEVICE_TOKEN);
  unsigned long sent=millis();int status=http.POST(payload);String response=status==200?http.getString():"";http.end();
- Serial.printf("Cloud HTTP %d\n",status);if(status!=200)return;
- StaticJsonDocument<6144> reply;if(deserializeJson(reply,response))return;
- ackId="";ackStatus="";
- if(fsOK&&validSchedules(reply["schedules"])){
+ Serial.printf("Cloud HTTP %d\n",status);if(status==409||status==401)matched=false;
+ if(status!=200)return;
+ DynamicJsonDocument reply(6144);if(deserializeJson(reply,response))return;
+ if(strcmp(reply["profile"]|"",layoutName(LAYOUT))){schedules.clear();fsOK=false;return;}
+ matched=true;ackId="";ackStatus="";
+ if(!validSchedules(reply["schedules"])){matched=false;return;}
+ if(fsOK){
   String before,after;serializeJson(schedules,before);serializeJson(reply["schedules"],after);
-  if(before!=after){schedules.set(reply["schedules"]);if(!saveJson("/schedules.json",schedules))fsOK=false;}
+  if(before!=after){schedules.set(reply["schedules"]);if(schedules.overflowed()||!saveJson(schedulePath,schedules))fsOK=false;}
  }
  JsonObject cmd=reply["command"];if(cmd.isNull())return;
  String id=cmd["id"]|"";String action=cmd["action"]|"";int ch=cmd["channel"]|0,sec=cmd["duration"]|0;
@@ -137,12 +149,13 @@ void setup(){
  Serial.begin(9600);
  // Do not drive any pin in default unconfirmed configuration.
  if(pinsOK()){
-  for(int pin:relayPins){digitalWrite(pin,RELAY_ACTIVE_LOW?HIGH:LOW);pinMode(pin,OUTPUT);}
+  for(int pin:relayPins){if(LAYOUT==Layout::SINGLE_PUMP && pin==RELAY_2)continue;digitalWrite(pin,RELAY_ACTIVE_LOW?HIGH:LOW);pinMode(pin,OUTPUT);}
   off();dht.begin();
  }
  LittleFSConfig fsConfig;fsConfig.setAutoFormat(false);LittleFS.setConfig(fsConfig);
  fsOK=LittleFS.begin(); // do not format on failure — inspect separately
- schedules.to<JsonArray>();loadJson("/schedules.json",schedules);loadJson("/ledger.json",runLedger);
+ scheduleFile=String("/plan-")+layoutName(LAYOUT)+".json";schedulePath=scheduleFile.c_str();
+ schedules.to<JsonArray>();loadJson(schedulePath,schedules);loadJson("/ledger.json",runLedger);
  if(!validSchedules(schedules.as<JsonVariant>()))fsOK=false;
  if(pinsOK()){
   rtcWire=new ThreeWire(RTC_IO,RTC_SCLK,RTC_CE);
@@ -158,7 +171,7 @@ void setup(){
 void loop(){
  unsigned long n=millis();
  // No network or filesystem calls during active watering. Local timer takes priority.
- if(active){if(n-activeSince>=activeLength)off();delay(1);return;}
+ if(active){driveCycle(n-activeSince);delay(1);return;}
  if(WiFi.status()!=WL_CONNECTED&&n-lastWifi>=15000){lastWifi=n;WiFi.reconnect();}
  scheduleTick();
  if(!active&&n-lastPoll>=POLL_MS){lastPoll=n;syncCloud();}

@@ -14,7 +14,7 @@ npm run dev
 ## 2. เตรียม Supabase จริง (แยก project ใหม่)
 
 1. สร้างโปรเจกต์ใหม่ใน Supabase (ไม่ใช้ฐานข้อมูล production ที่มีอยู่).
-2. SQL Editor: รัน `supabase/schema.sql` หนึ่งครั้ง. ตารางขึ้นต้น sw_. ใช้ RLS ทั้งหมด และ revoke client grants; API ฝั่ง Next.js เป็นผู้ตรวจ owner และ token. SQL functions เป็น SECURITY INVOKER และให้เฉพาะ service_role.
+2. SQL Editor: รัน `supabase/schema.sql` แล้ว `supabase/profiles.sql` อย่างละครั้ง. ตารางขึ้นต้น sw_. ใช้ RLS ทั้งหมด และ revoke client grants; API ฝั่ง Next.js เป็นผู้ตรวจ owner และ token. SQL functions เป็น SECURITY INVOKER และให้เฉพาะ service_role.
 3. Authentication > Users: สร้างบัญชี email/password ให้เจ้าของอุปกรณ์ ทดสอบยืนยันบัญชี. คัดลอก UUID.
 4. `node scripts/provision.mjs <USER_UUID> watering-001` สุ่ม Device Token 256-bit และแสดง SQL INSERT ที่มีเฉพาะ SHA-256 hash. รัน SQL ที่ได้. เก็บ token จริงอย่างปลอดภัย; ห้าม commit หรือส่งในแชต.
 5. คัดลอก `.env.example` เป็น `.env.local` ตั้ง SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (publishable หรือ legacy anon key), SUPABASE_SERVICE_ROLE_KEY (legacy service_role JWT สำหรับ REST นี้; ไม่ใช้ secret key format ใหม่). ตัวสุดท้ายเป็น server-only, ห้ามใช้ NEXT_PUBLIC_.
@@ -74,7 +74,7 @@ npm run build
 
 ## Cloud simulator · mock-002
 
-Run supabase/cloud_mock.sql once on a dedicated project after schema.sql and provisioning a virtual device mock-002 named Mock Device… . Already installed on the original instance. Do not reuse this ID for hardware or run the Node simulator against it.
+Run supabase/cloud_mock.sql then supabase/cloud_profiles.sql once on a dedicated project after schema.sql and provisioning a virtual device mock-002 named Mock Device… . Already installed on the original instance. Do not reuse this ID for hardware or run the Node simulator against it.
 Supabase Cron runs sw_sim.tick() every 5 seconds independently of the browser. This simulates the database side of the device protocol via sw_sync, skipping HTTP and firmware. Each tick updates telemetry, with readings archived every five minutes. The dashboard polls every four seconds. Short pulses may only appear in command history. Soil rises 0.8 percentage points per simulated watering second and falls 2 points per idle hour. Starts run one at a time with a five-second cooldown. Scheduled starts use Bangkok time once per schedule ID per day, with the same 45-second queue expiry as manual starts. Offline minutes are skipped. A second job removes only these two jobs' run logs older than one day. Command and sensor history are retained.
 
 To pause, wait until both channels are off, then run in SQL Editor:
@@ -82,3 +82,20 @@ To pause, wait until both channels are off, then run in SQL Editor:
 select cron.alter_job(jobid, active := false) from cron.job where jobname='sw-mock-002';
 ```
 Use true to resume. Changing the device owner or rotating its token stops simulated updates. Check cron.job_run_details if last_seen becomes stale.
+
+## รูปแบบการรดน้ำ
+
+Production ติดตั้ง profiles.sql และ cloud_profiles.sql แล้ว ไม่ต้องรันซ้ำ
+สำหรับการติดตั้งใหม่ ให้ใช้ schema.sql → profiles.sql ก่อนสร้างอุปกรณ์
+Cloud Simulator ใช้ชื่อขึ้นต้น Mock Device และ ID mock-002 เท่านั้น ตั้ง profile เป็น DUAL_ZONE ในฐานข้อมูลสำหรับเครื่องจำลองก่อนลง cloud_mock.sql → cloud_profiles.sql
+Node mock ใช้ ID แยกและต้องตั้ง profile เป็น DUAL_ZONE เช่นกัน ห้ามใช้ ID ของเครื่องจริง
+
+- LOCKED เป็นค่าเริ่มต้นสำหรับบอร์ดใหม่ ไม่อนุญาตให้เริ่มรดน้ำ
+- SINGLE_PUMP ใช้ช่อง 1 เท่านั้น เฟิร์มแวร์ไม่ขับขาที่สอง
+- PUMP_VALVE ช่อง 1 เป็นคำสั่งรวม RELAY_1 ปั๊ม RELAY_2 วาล์ว ต้องตรวจการเดินสายและชนิดวาล์วก่อนใช้จริง เฟิร์มแวร์เผื่อเวลาเปิดและปิดวาล์วด้านละ 1 วินาทีเป็นค่าเบื้องต้น ไม่มีเซนเซอร์ยืนยันวาล์ว Cloud จำลองสองเอาต์พุตพร้อมกันในรอบ 5 วินาที
+- DUAL_ZONE ตั้งเวลาแยกสองช่อง เปิดทีละช่อง
+
+เฉพาะ mock-002 เปลี่ยนโปรไฟล์ผ่านหน้าเว็บได้เมื่อว่าง และต้องไม่มีตารางช่อง 2 หากเปลี่ยนเป็นแบบสั่งรวม
+เครื่องจริงต้องกำหนด sw_devices.profile ให้ตรงกับ LAYOUT ใน config.h หลังตรวจวงจร สวิตช์จริงไม่มีสัญญาณย้อนกลับที่ยืนยันแล้ว แอปจึงไม่ทราบตำแหน่ง AUTO/OFF/MAN
+หลังบูตต้องซิงก์สำเร็จอย่างน้อยครั้งหนึ่งก่อนใช้ตารางออฟไลน์ ระหว่างรดน้ำบอร์ดใช้ตัวจับเวลาในเครื่องและไม่รับคำสั่งหยุดผ่านเน็ตทันที การล็อกในเว็บไม่สามารถตัดไฟที่สวิตช์จ่ายตรงได้
+ทดสอบ logic ด้วย g++ -std=c++11 tests/profile.cpp -o /tmp/profile && /tmp/profile

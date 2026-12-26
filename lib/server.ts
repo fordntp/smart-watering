@@ -15,9 +15,9 @@ export async function user(req:Request){const token=req.headers.get('authorizati
 export async function deviceAuth(req:Request){
  const id=req.headers.get('x-device-id')||'',token=req.headers.get('x-device-token')||'';
  if(!/^[a-zA-Z0-9-]{1,64}$/.test(id)||!/^[a-f0-9]{64}$/.test(token))throw new ApiError(401,'Invalid device credentials');
- const rows=await rest('sw_devices?id=eq.'+encodeURIComponent(id)+'&select=id,token_hash,enabled');const row=rows[0];
+ const rows=await rest('sw_devices?id=eq.'+encodeURIComponent(id)+'&select=id,token_hash,enabled,profile');const row=rows[0];
  const hash=createHash('sha256').update(token).digest();const expected=Buffer.from(row?.token_hash||'0'.repeat(64),'hex');
- if(!row?.enabled||expected.length!==32||!timingSafeEqual(hash,expected))throw new ApiError(401,'Invalid device credentials');return id;
+ if(!row?.enabled||expected.length!==32||!timingSafeEqual(hash,expected))throw new ApiError(401,'Invalid device credentials');return {id,profile:row.profile as string};
 }
 export function errorResponse(e:unknown){return Response.json({error:e instanceof ApiError?e.message:'Request failed'},{status:e instanceof ApiError?e.status:500})}
 export async function json(req:Request){const raw=await req.text();if(raw.length>16000)throw new ApiError(413,'Payload too large');try{return JSON.parse(raw)}catch{throw new ApiError(400,'Invalid JSON')}}

@@ -1,7 +1,7 @@
 export type Schedule = {id:string; channel:1|2; time:string; days:number[]; duration:number; enabled:boolean};
 export type Reading = {temperature:number|null;humidity:number|null;soil:number|null;raw:number|null;at:string};
 export type Command = {id:string;channel:1|2;action:'start'|'stop';duration:number;status:'pending'|'claimed'|'completed'|'expired'|'failed';created_at:string;expires_at:string};
-export type Device = {id:string;name:string;last_seen:string|null;reading:Reading|null;relays:boolean[];rtc_valid:boolean;schedules:Schedule[]};
+export type Device = {profile?:Profile;id:string;name:string;last_seen:string|null;reading:Reading|null;relays:boolean[];rtc_valid:boolean;schedules:Schedule[]};
 export type Snapshot = {device:Device;history:Reading[];commands:Command[]};
 export const MAX_SECONDS=30;
 export const DAYS=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
@@ -24,4 +24,15 @@ export function due(s:Schedule,date:Date){
 export function demoSnapshot(now=Date.now()):Snapshot{
  const history=Array.from({length:24},(_,i)=>({temperature:26+Math.sin(i/4)*2,humidity:65+Math.cos(i/4)*7,soil:Math.round(62-i*.8+(i===9?12:0)),raw:500,at:new Date(now-(23-i)*3600000).toISOString()}));
  return {device:{id:'demo-001',name:'Garden controller',last_seen:new Date(now).toISOString(),reading:history[23],relays:[false,false],rtc_valid:true,schedules:[{id:'demo-morning',channel:1,time:'06:00',days:[1,2,3,4,5],duration:15,enabled:true},{id:'demo-evening',channel:2,time:'18:30',days:[0,2,4,6],duration:20,enabled:true}]},history,commands:[]};
+}
+
+export const profiles={
+ LOCKED:'ยังไม่ยืนยันวงจร',
+ SINGLE_PUMP:'ปั๊มเดียว',
+ PUMP_VALVE:'ปั๊มพร้อมวาล์ว',
+ DUAL_ZONE:'สองโซนแยกกัน'
+} as const;
+export type Profile=keyof typeof profiles;
+export function allows(p:Profile,ch:number){
+ return (ch===1 && (p==='SINGLE_PUMP'||p==='PUMP_VALVE'||p==='DUAL_ZONE')) || (ch===2 && p==='DUAL_ZONE');
 }

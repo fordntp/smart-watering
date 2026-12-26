@@ -10,3 +10,9 @@ constexpr bool RTC_CONFIRMED = false;
 constexpr int SOIL_DRY_RAW = -1, SOIL_WET_RAW = -1; // calibrate on actual sensor
 constexpr unsigned long MAX_RUN_MS = 30000, POLL_MS = 4000;
 constexpr unsigned long MIN_REST_MS = 5000;
+#include "profile.h"
+constexpr Layout LAYOUT = Layout::LOCKED;
+// Set only after tracing both outputs. SINGLE_PUMP leaves RELAY_2 untouched.
+// PUMP_VALVE requires RELAY_1 = pump and RELAY_2 = valve, verified on site.
+constexpr unsigned long VALVE_LEAD_MS=1000, VALVE_TAIL_MS=1000;
+static_assert(VALVE_LEAD_MS<=5000 && VALVE_TAIL_MS<=5000,"Check valve delays");
