@@ -1,10 +1,9 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,CalendarClock,Check,CircleHelp,Clock,Cloud,CloudOff,Droplets,FlaskConical,LayoutDashboard,Leaf,LogOut,Menu,Plus,Power,RefreshCw,Settings2,Sprout,Thermometer,Trash2,Wifi,Wind,X} from 'lucide-react';
-import {profiles,type Profile,DAYS,MAX_SECONDS,demoSnapshot,due,isOnline,type Snapshot,type Schedule,type Command,type Device} from '../lib/model';
+import {Activity,ArrowUpRight,CalendarClock,Check,CircleHelp,Clock,Cloud,CloudOff,Droplets,LayoutDashboard,Leaf,LogOut,Menu,Plus,Power,Settings2,Sprout,Thermometer,Trash2,Wifi,X} from 'lucide-react';
+import {profiles,type Profile,DAYS,MAX_SECONDS,isOnline,type Snapshot,type Schedule,type Command,type Device} from '../lib/model';
 const fmt=(v:number|null|undefined,d=0)=>v==null?'—':v.toFixed(d);
 const time=(s:string)=>new Date(s).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'});
-const localDay=(d:Date)=>d.toLocaleDateString('en-CA',{timeZone:'Asia/Bangkok'});
 const uid=()=>crypto.randomUUID();
 type Tab='overview'|'schedule'|'activity'|'settings';
 type DeviceChoice=Pick<Device,'id'|'name'|'profile'|'last_seen'>;
@@ -12,11 +11,10 @@ type Dashboard=Omit<Snapshot,'device'>&{device:Device|null;devices:DeviceChoice[
 const emptySnapshot=():Snapshot=>({device:{id:'',name:'ยังไม่มีอุปกรณ์',profile:'LOCKED',last_seen:null,reading:null,relays:[false,false],rtc_valid:false,schedules:[]},history:[],commands:[]});
 class RequestError extends Error{constructor(public status:number,message:string){super(message)}}
 export default function Home(){
- const [snapshot,setSnapshot]=useState<Snapshot>(()=>demoSnapshot(1767225600000));
- const [tab,setTab]=useState<Tab>('overview'),[mode,setMode]=useState<'demo'|'live'>('demo'),[configured,setConfigured]=useState(false),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[mobile,setMobile]=useState(false),[duration,setDuration]=useState(15),[offline,setOffline]=useState(false),[now,setNow]=useState(Date.now()),[editing,setEditing]=useState<Schedule|null>(null),[hydrated,setHydrated]=useState(false);
+ const [snapshot,setSnapshot]=useState<Snapshot>(emptySnapshot);
+ const [tab,setTab]=useState<Tab>('overview'),[mode,setMode]=useState<'signed-out'|'live'>('signed-out'),[configured,setConfigured]=useState(false),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[mobile,setMobile]=useState(false),[duration,setDuration]=useState(15),[now,setNow]=useState(Date.now()),[editing,setEditing]=useState<Schedule|null>(null);
  const [devices,setDevices]=useState<DeviceChoice[]>([]),[selected,setSelected]=useState(''),[register,setRegister]=useState(false),[restoring,setRestoring]=useState(true);
  const selection=useRef(''),generation=useRef(0),refreshing=useRef<Promise<void>|null>(null),live=useRef(false),loading=useRef(false);
- const ends=useRef([0,0]),seen=useRef(new Set<string>()),lastReading=useRef(Date.now()),mockOffline=useRef(false);
  const request=async(path:string,body?:unknown)=>{
   const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
   const data=await response.json();if(!response.ok)throw new RequestError(response.status,data.error||'Request failed');return data;
@@ -25,10 +23,11 @@ export default function Home(){
   if(!refreshing.current)refreshing.current=request('/api/session',{action:'refresh'}).then(()=>{}).finally(()=>{refreshing.current=null});
   return refreshing.current;
  };
+ const clearSession=()=>{live.current=false;generation.current++;selection.current='';setSelected('');setDevices([]);setMode('signed-out');setSnapshot(emptySnapshot());setEditing(null);setTab('overview');setMobile(false);setRegister(false);setPassword('')};
  const api=async(path:string,body?:unknown)=>{
   try{return await request(path,body)}catch(e){if(!(e instanceof RequestError)||e.status!==401||!live.current||path==='/api/session')throw e;
-   try{await refreshSession()}catch(err){if(err instanceof RequestError&&err.status===401){live.current=false;generation.current++;setMode('demo');setSnapshot(demoSnapshot());setDevices([]);setTab('settings');setEditing(null)}throw err}
-   return request(path,body)
+   try{await refreshSession()}catch(err){if(err instanceof RequestError&&err.status===401){clearSession()}throw err}
+   try{return await request(path,body)}catch(err){if(err instanceof RequestError&&err.status===401)clearSession();throw err}
   }
  };
  const applyDashboard=(data:Dashboard)=>{
@@ -44,28 +43,18 @@ export default function Home(){
   await loadDashboard();
  };
  useEffect(()=>{
-  setSnapshot(demoSnapshot());try{const s=localStorage.getItem('sw-demo-v1');if(s){const p=JSON.parse(s) as Snapshot;p.device.relays=[false,false];p.device.last_seen=new Date().toISOString();p.commands=p.commands.map(c=>c.status==='claimed'||c.status==='pending'?{...c,status:'expired'}:c);setSnapshot(p)}}catch{}setHydrated(true);
   (async()=>{try{const v=await request('/api/session');setConfigured(v.configured);if(v.authenticated||v.canRefresh){if(!v.authenticated)await refreshSession();await startLive()}}catch(e){if(!(e instanceof RequestError&&e.status===401))setError((e as Error).message)}finally{setRestoring(false)}})();
   const i=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(i)
  },[]);
- useEffect(()=>{if(hydrated&&!restoring&&mode==='demo')localStorage.setItem('sw-demo-v1',JSON.stringify(snapshot))},[snapshot,mode,hydrated,restoring]);
  useEffect(()=>{if(mode!=='live'||restoring)return;let cancelled=false;const refresh=async()=>{if(loading.current||cancelled||!live.current)return;loading.current=true;try{await loadDashboard()}catch(e){if(!cancelled)setError((e as Error).message)}finally{loading.current=false}};const i=setInterval(refresh,4000);return()=>{cancelled=true;clearInterval(i)}},[mode,restoring]);
  async function switchDevice(id:string){if(busy||id===selection.current)return;setBusy(true);generation.current++;selection.current=id;setSelected(id);setSnapshot(emptySnapshot());setEditing(null);setError('');setNotice('');
   try{await loadDashboard()}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const deviceSelector=<select aria-label="เลือกอุปกรณ์" disabled={busy||devices.length===0} value={selected} onChange={e=>switchDevice(e.target.value)}>{!selected&&<option value="">ยังไม่มีอุปกรณ์</option>}{devices.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>;
- useEffect(()=>{if(mode!=='demo'||!hydrated)return;const tick=()=>{const n=Date.now();setSnapshot(old=>{
-   const d={...old.device,relays:[...old.device.relays]},commands=old.commands.map(c=>({...c}));let changed=false;
-   for(let i=0;i<2;i++)if(d.relays[i]&&n>=ends.current[i]){d.relays[i]=false;changed=true;const c=commands.find(c=>c.channel===i+1&&c.status==='claimed');if(c)c.status='completed'}
-   if(!mockOffline.current){d.last_seen=new Date(n).toISOString();
-   const c=commands.find(c=>c.status==='pending');if(c){if(Date.parse(c.expires_at)<=n)c.status='expired';else if(c.action==='stop'){d.relays[c.channel-1]=false;ends.current[c.channel-1]=0;c.status='completed';commands.filter(k=>k.channel===c.channel&&k.status==='claimed').forEach(k=>k.status='completed')}else if(!d.relays.some(Boolean)){d.relays[c.channel-1]=true;ends.current[c.channel-1]=n+c.duration*1000;c.status='claimed'}changed=true}}
-   if(!d.relays.some(Boolean)){for(const s of d.schedules){const key=s.id+localDay(new Date(n));if(due(s,new Date(n))&&!seen.current.has(key)){seen.current.add(key);d.relays[s.channel-1]=true;ends.current[s.channel-1]=n+s.duration*1000;changed=true;break}}}
-   let history=old.history;if(n-lastReading.current>=12000){lastReading.current=n;if(!mockOffline.current){const oldR=d.reading;const reading={temperature:Math.max(24,Math.min(32,(oldR?.temperature??28)+(Math.random()-.5)*.4)),humidity:Math.max(50,Math.min(85,(oldR?.humidity??70)+(Math.random()-.5)*2)),soil:Math.max(5,Math.min(95,(oldR?.soil??40)+(d.relays.some(Boolean)?3:-.4))),raw:Math.round(1023*(1-(oldR?.soil??40)/100)),at:new Date(n).toISOString()};d.reading=reading;history=[...history.slice(-95),reading];changed=true}}
-   return changed||!mockOffline.current?{device:d,commands,history}:old;});};const timer=setInterval(tick,1000);return()=>clearInterval(timer)},[mode,hydrated]);
- const d=snapshot.device,r=d.reading;const online=mode==='demo'?!offline:isOnline(d.last_seen,now);
+ const d=snapshot.device,r=d.reading;const online=isOnline(d.last_seen,now);
  const cloud=mode==='live'&&d.id==='mock-002';
- const hasDevice=mode==='demo'||!!d.id;
- const profile=mode==='demo'?'DUAL_ZONE':d.profile??'LOCKED';
+ const hasDevice=!!d.id;
+ const profile=d.profile??'LOCKED';
  const dual=profile==='DUAL_ZONE',locked=profile==='LOCKED';
  const hasSecond=d.schedules.some(s=>s.channel===2);
  const running=d.relays.some(Boolean)||snapshot.commands.some(c=>['claimed','pending'].includes(c.status));
@@ -79,11 +68,11 @@ export default function Home(){
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function command(channel:1|2,action:'start'|'stop'){
-  if(busy)return;setBusy(true);setError('');try{if(mode==='demo'){const c:Command={id:uid(),channel,action,duration:action==='start'?duration:0,status:'pending',created_at:new Date().toISOString(),expires_at:new Date(Date.now()+45000).toISOString()};setSnapshot(s=>({...s,commands:[c,...s.commands.map(x=>x.status==='pending'&&x.channel===channel?{...x,status:'expired' as const}:x)].slice(0,30)}))}else{await api('/api/dashboard',{type:'command',device_id:d.id,command:{channel,action,duration:action==='start'?duration:0}});await loadDashboard()}setNotice('ส่งคำสั่งแล้ว · รออุปกรณ์ยืนยัน')}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  if(busy||!live.current||!d.id)return;setBusy(true);setError('');try{await api('/api/dashboard',{type:'command',device_id:d.id,command:{channel,action,duration:action==='start'?duration:0}});await loadDashboard();setNotice('ส่งคำสั่งแล้ว · รออุปกรณ์ยืนยัน')}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- async function saveSchedules(schedules:Schedule[]){if(busy)return;setBusy(true);setError('');try{if(mode==='live'){await api('/api/dashboard',{type:'schedules',device_id:d.id,schedules});await loadDashboard()}else setSnapshot(s=>({...s,device:{...s.device,schedules}}));setEditing(null);setNotice('บันทึกตารางเวลาแล้ว')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function saveSchedules(schedules:Schedule[]){if(busy||!live.current||!d.id)return;setBusy(true);setError('');try{await api('/api/dashboard',{type:'schedules',device_id:d.id,schedules});await loadDashboard();setEditing(null);setNotice('บันทึกตารางเวลาแล้ว')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  async function login(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{const a=await request('/api/session',{action:register?'register':'login',email,password});setPassword('');if(a.confirmEmail){setRegister(false);setNotice('ตรวจสอบอีเมลเพื่อยืนยันบัญชี แล้วเข้าสู่ระบบ');return}await startLive()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- async function goDemo(){if(busy)return;setBusy(true);generation.current++;try{if(refreshing.current)await refreshing.current.catch(()=>{});if(live.current)await request('/api/session',{action:'logout'});live.current=false;generation.current++;selection.current='';setSelected('');setDevices([]);setMode('demo');setSnapshot(demoSnapshot());ends.current=[0,0];setEditing(null);setError('');setNotice('');setTab('overview')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function logout(){if(busy)return;setBusy(true);generation.current++;try{if(refreshing.current)await refreshing.current.catch(()=>{});await request('/api/session',{action:'logout'});clearSession();setError('');setNotice('')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  async function removeDevice(){if(busy||!d.id||running)return;
   if(!window.confirm('ลบ '+d.name+' ออกจากบัญชี? ประวัติจะถูกเก็บไว้ แต่การเชื่อมต่อและการสั่งงานจะหยุดลง ต้องปิดปั๊มที่เครื่องจริงและลบตารางรดน้ำทั้งหมดก่อน'))return;
   setBusy(true);setError('');setNotice('');
@@ -92,13 +81,30 @@ export default function Home(){
  const nav=[{id:'overview',label:'ภาพรวม',icon:LayoutDashboard},{id:'schedule',label:'ตารางรดน้ำ',icon:CalendarClock},{id:'activity',label:'ประวัติคำสั่ง',icon:Activity},{id:'settings',label:'การเชื่อมต่อ',icon:Settings2}] as const;
  const statusText={pending:'รออุปกรณ์',claimed:'กำลังประมวลผล',completed:'สำเร็จ',expired:'หมดอายุ',failed:'ไม่สำเร็จ'};
  const readings=[{label:'ความชื้นในดิน',value:fmt(r?.soil),unit:'%',icon:Sprout,color:'green',sub:'Soil moisture'},{label:'อุณหภูมิอากาศ',value:fmt(r?.temperature,1),unit:'°C',icon:Thermometer,color:'orange',sub:'Air temperature'},{label:'ความชื้นอากาศ',value:fmt(r?.humidity),unit:'%',icon:Droplets,color:'blue',sub:'Air humidity'}];
+ if(restoring||mode==='signed-out')return <div className="auth-shell">
+ <section className="auth-card" aria-labelledby="auth-title">
+ <div className="brand auth-brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>GARDEN CONTROL</small></div></div>
+ <h1 id="auth-title">{register?'สมัครสมาชิก':'เข้าสู่ระบบ'}</h1>
+ <p>{register?'สร้างบัญชีเพื่อจัดการอุปกรณ์ของคุณ':'เข้าสู่ระบบเพื่อดูข้อมูลและควบคุมเครื่องรดน้ำ'}</p>
+ {restoring?<div className="auth-loading" role="status"><span className="auth-spinner"/>กำลังตรวจสอบการเข้าสู่ระบบ…</div>:<>
+ {error&&<div className="alert error" role="alert">{error}<button onClick={()=>setError('')} aria-label="ปิด"><X size={16}/></button></div>}
+ {notice&&<div className="alert" role="status"><Check size={17}/>{notice}</div>}
+ {!configured&&<div className="alert error">ไม่สามารถเชื่อมต่อระบบได้ <button onClick={()=>window.location.reload()}>ลองใหม่</button></div>}
+ <form onSubmit={login}>
+ <label className="field">อีเมล<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
+ <label className="field">รหัสผ่าน<input type="password" autoComplete={register?'new-password':'current-password'} minLength={register?8:undefined} value={password} onChange={e=>setPassword(e.target.value)} required/></label>
+ <button className="primary auth-submit" disabled={!configured||busy}>{busy?'กำลังดำเนินการ…':register?'สมัครสมาชิก':'เข้าสู่ระบบ'}</button>
+ </form>
+ <div className="auth-switch">{register?'มีบัญชีแล้ว?':'ยังไม่มีบัญชี?'} <button type="button" className="text-btn" disabled={busy} onClick={()=>{setRegister(!register);setPassword('');setError('');setNotice('')}}>{register?'เข้าสู่ระบบ':'สมัครสมาชิก'}</button></div>
+ </>}
+ </section>
+ </div>;
  return <div className="shell">
  <aside className={mobile?'sidebar show':'sidebar'}><div className="brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>GARDEN CONTROL</small></div></div>
  <div className="nav-title">Workspace</div><nav>{nav.map(n=><button className={tab===n.id?'nav active':'nav'} key={n.id} onClick={()=>{setTab(n.id);setMobile(false)}}><n.icon size={19}/>{n.label}</button>)}</nav>
- <div className="side-bottom">{mode==='live'&&<div className="device-select"><label>อุปกรณ์ปัจจุบัน</label>{deviceSelector}</div>}<div className="device-mini"><span className={online?'dot':'dot off'}/><div><strong>{d.name}</strong><small>{cloud?'Cloud Simulator':d.id.startsWith('wokwi')?'Wokwi ESP32':mode==='demo'?'Simulation':'Live device'}</small></div></div><button className="nav" onClick={()=>{setTab('settings');setMobile(false)}}><CircleHelp size={18}/> ตั้งค่าอุปกรณ์</button></div></aside>
- <main><header><button className="icon-btn hamburger" onClick={()=>setMobile(!mobile)} aria-label="เมนู"><Menu/></button><div className="crumb">My garden <span>/</span> {nav.find(n=>n.id===tab)?.label}</div><div className="header-right"><span className="mode"><FlaskConical size={15}/>{mode==='demo'?'Simulation':cloud?'Cloud Simulator':'Live device'}</span><button className="avatar" onClick={()=>setTab('settings')} aria-label="การตั้งค่า">SW</button></div></header>
- <div className="content"><div className="heading"><div><p className="eyebrow"><Leaf size={15}/> SMART IRRIGATION</p><h1>{tab==='overview'?'สวนของฉัน':tab==='schedule'?'ตารางรดน้ำ':tab==='activity'?'ประวัติคำสั่ง':'การเชื่อมต่อ'}</h1><p>{tab==='overview'?'ตรวจสอบสภาพแวดล้อมและควบคุมการรดน้ำ':tab==='schedule'?'กำหนดวัน เวลา และระยะเวลารดน้ำ (เวลาไทย)':tab==='activity'?'ติดตามสถานะคำสั่งจากแอปถึงอุปกรณ์':'ตั้งค่าโหมดทดลองและเชื่อมอุปกรณ์จริง'}</p></div><div className={online?'connection':'connection disconnected'}>{online?<Wifi size={17}/>:<CloudOff size={17}/>} {online?'Online':'Offline'}</div></div>
- {mode==='demo'&&<div className="banner"><FlaskConical size={18}/><div><strong>โหมดทดลอง</strong> — ข้อมูลและวาล์วจำลอง ไม่ได้เชื่อมต่อปั๊มน้ำจริง</div><button onClick={()=>setTab('settings')}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowUpRight size={14}/></button></div>}
+ <div className="side-bottom"><div className="device-select"><label>อุปกรณ์ปัจจุบัน</label>{deviceSelector}</div><div className="device-mini"><span className={online?'dot':'dot off'}/><div><strong>{d.name}</strong><small>{cloud?'Cloud Simulator':d.id.startsWith('wokwi')?'Wokwi ESP32':'Live device'}</small></div></div><button className="nav" onClick={()=>{setTab('settings');setMobile(false)}}><CircleHelp size={18}/> ตั้งค่าอุปกรณ์</button></div></aside>
+ <main><header><button className="icon-btn hamburger" onClick={()=>setMobile(!mobile)} aria-label="เมนู"><Menu/></button><div className="crumb">My garden <span>/</span> {nav.find(n=>n.id===tab)?.label}</div><div className="header-right"><span className="mode"><Cloud size={15}/>{cloud?'Cloud Simulator':'Live device'}</span><button className="avatar" onClick={()=>setTab('settings')} aria-label="การตั้งค่า">SW</button></div></header>
+ <div className="content"><div className="heading"><div><p className="eyebrow"><Leaf size={15}/> SMART IRRIGATION</p><h1>{tab==='overview'?'สวนของฉัน':tab==='schedule'?'ตารางรดน้ำ':tab==='activity'?'ประวัติคำสั่ง':'การเชื่อมต่อ'}</h1><p>{tab==='overview'?'ตรวจสอบสภาพแวดล้อมและควบคุมการรดน้ำ':tab==='schedule'?'กำหนดวัน เวลา และระยะเวลารดน้ำ (เวลาไทย)':tab==='activity'?'ติดตามสถานะคำสั่งจากแอปถึงอุปกรณ์':'จัดการบัญชีและอุปกรณ์ที่เชื่อมต่อ'}</p></div><div className={online?'connection':'connection disconnected'}>{online?<Wifi size={17}/>:<CloudOff size={17}/>} {online?'Online':'Offline'}</div></div>
  {mode==='live'&&hasDevice&&<section className="profile-box">
  <div><strong>{cloud?'เครื่องจำลองบนคลาวด์':d.name} · {profiles[profile]}</strong>
  <p>{locked?'ยังไม่เปิดให้สั่งงาน จนกว่าจะยืนยันวงจร':dual?'ควบคุมแยก 2 ช่อง · เปิดทีละช่อง':profile==='PUMP_VALVE'?'คำสั่งเดียวควบคุมปั๊มและวาล์วร่วมกัน':'ใช้ปั๊มเพียงตัวเดียว'}
@@ -115,7 +121,7 @@ export default function Home(){
  <section className="middle bottom"><article className="panel"><div className="panel-head"><div><h2>ตารางรดน้ำ</h2><p>รายการที่บันทึกในระบบ</p></div><button className="text-btn" onClick={()=>setTab('schedule')}>จัดการ <ArrowUpRight size={15}/></button></div><Schedules list={d.schedules.slice(0,3)} /></article><article className="panel"><div className="panel-head"><div><h2>สถานะอุปกรณ์</h2><p>{d.id}</p></div><Cloud size={22}/></div><div className="health"><span>Wi-Fi / Cloud</span><strong className={online?'ok':''}>{online?'เชื่อมต่อ':'ไม่เชื่อมต่อ'}</strong></div><div className="health"><span>{cloud?'นาฬิกาจำลอง':'DS1302 RTC'}</span><strong className={d.rtc_valid?'ok':''}>{d.rtc_valid?'เวลาพร้อมใช้':'ยังไม่พร้อม'}</strong></div><div className="health"><span>ข้อมูลล่าสุด</span><strong>{d.last_seen?time(d.last_seen):'—'}</strong></div></article></section></>}
  {tab==='schedule'&&hasDevice&&!restoring&&<article className="panel"><div className="panel-head"><div><h2>รายการรดน้ำ</h2><p>สูงสุด 8 รายการ · 1–30 วินาทีต่อรอบ</p></div><button className="primary" disabled={busy||locked||d.schedules.length>=8} onClick={()=>setEditing({id:uid(),channel:1,time:'07:00',days:[1,2,3,4,5,6,0],duration:15,enabled:true})}><Plus size={17}/> เพิ่มเวลา</button></div><Schedules list={d.schedules} edit={setEditing} remove={s=>saveSchedules(d.schedules.filter(x=>x.id!==s.id))} toggle={s=>saveSchedules(d.schedules.map(x=>x.id===s.id?{...x,enabled:!x.enabled}:x))}/></article>}
  {tab==='activity'&&hasDevice&&!restoring&&<article className="panel"><div className="panel-head"><div><h2>คำสั่งล่าสุด</h2><p>ประวัติการรดน้ำและการยืนยัน</p></div></div>{snapshot.commands.length===0?<div className="empty"><Activity size={28}/>ยังไม่มีคำสั่ง</div>:snapshot.commands.map(c=><div className="activity-row" key={c.id}><div className="valve-icon"><Power size={18}/></div><div className="grow"><strong>{c.action==='start'?'เริ่มรดน้ำ':'หยุดรดน้ำ'} · ช่อง {c.channel}</strong><small>{new Date(c.created_at).toLocaleString('th-TH')} · {c.duration} วินาที</small></div><span className={'status '+c.status}>{statusText[c.status]}</span></div>)}</article>}
- {tab==='settings'&&!restoring&&<div className="middle"><article className="panel"><h2>โหมดจำลอง</h2><p>ทดสอบความชื้น การสั่งวาล์ว และอินเทอร์เน็ตหลุด</p><div className="health"><span>การเชื่อมต่อจำลอง</span><button disabled={mode!=='demo'} className={'switch '+(!offline?'on':'')} aria-label="จำลอง Wi-Fi" onClick={()=>{mockOffline.current=!offline;setOffline(!offline)}}><span/></button></div><label className="field">ความชื้นในดิน ({fmt(r?.soil)}%)<input type="range" min="0" max="100" disabled={mode!=='demo'} value={r?.soil??50} onChange={e=>setSnapshot(s=>({...s,device:{...s.device,reading:{...s.device.reading!,soil:+e.target.value}}}))}/></label><button className="secondary" disabled={mode!=='demo'||busy} onClick={()=>{goDemo();setOffline(false);mockOffline.current=false}}> <RefreshCw size={16}/> เริ่มจำลองใหม่</button></article><article className="panel"><h2>{mode==='live'?'บัญชีและอุปกรณ์':register?'สมัครสมาชิก':'เข้าสู่ระบบ'}</h2><p>{configured?(mode==='live'?'เลือกและจัดการอุปกรณ์ของคุณ':register?'สร้างบัญชีด้วยอีเมลและรหัสผ่าน':'ระบบจะจดจำการเข้าสู่ระบบของคุณ'):'ยังไม่ได้ตั้งค่า Supabase บน Server'}</p>{mode==='live'?<><label className="field">เลือกอุปกรณ์{deviceSelector}</label>{devices.length>0&&d.id&&<><p><strong>{d.name}</strong> · {d.id}</p><button className="stop" disabled={busy||running||d.schedules.length>0} onClick={removeDevice}><Trash2 size={16}/> ลบอุปกรณ์</button><p className="note">ลบออกจากรายการและปิดการเชื่อมต่อ แต่เก็บประวัติไว้ ต้องหยุดปั๊มและลบตารางรดน้ำก่อน</p></>}<button className="secondary" disabled={busy} onClick={goDemo}><LogOut size={16}/> ออกจากระบบ</button></>:<form onSubmit={login}><label className="field">Email<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label className="field">Password<input type="password" autoComplete={register?'new-password':'current-password'} minLength={register?8:undefined} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button className="primary" disabled={!configured||busy}>{busy?'กำลังดำเนินการ…':register?'สมัครสมาชิก':'เข้าสู่ระบบ'}</button> <button type="button" className="text-btn" disabled={busy} onClick={()=>{setRegister(!register);setPassword('');setError('');setNotice('')}}>{register?'มีบัญชีแล้ว? เข้าสู่ระบบ':'ยังไม่มีบัญชี? สมัครสมาชิก'}</button></form>}</article></div>}
+ {tab==='settings'&&<article className="panel account-panel"><h2>บัญชีและอุปกรณ์</h2><p>เลือกและจัดการอุปกรณ์ของคุณ</p><label className="field">เลือกอุปกรณ์{deviceSelector}</label>{devices.length>0&&d.id&&<><p><strong>{d.name}</strong> · {d.id}</p><button className="stop" disabled={busy||running||d.schedules.length>0} onClick={removeDevice}><Trash2 size={16}/> ลบอุปกรณ์</button><p className="note">ลบออกจากรายการและปิดการเชื่อมต่อ แต่เก็บประวัติไว้ ต้องหยุดปั๊มและลบตารางรดน้ำก่อน</p></>}<div className="account-logout"><button className="secondary" disabled={busy} onClick={logout}><LogOut size={16}/> ออกจากระบบ</button></div></article>}
  <footer>Smart Watering · ESP8266 MVP <span>Asia/Bangkok (UTC+7)</span></footer></div></main>
  {editing&&hasDevice&&!restoring&&<div className="modal-backdrop"><form className="modal" onSubmit={e=>{e.preventDefault();saveSchedules([...d.schedules.filter(x=>x.id!==editing.id),editing])}}><div className="panel-head"><h2>ตั้งเวลารดน้ำ</h2><button type="button" className="icon-btn" onClick={()=>setEditing(null)} aria-label="ปิด"><X/></button></div><label className="field">การรดน้ำ<select value={editing.channel} onChange={e=>setEditing({...editing,channel:+e.target.value as 1|2})}><option value="1">{dual?'โซน 1':profiles[profile]}</option>{dual&&<option value="2">โซน 2</option>}</select></label><label className="field">เวลา<input type="time" required value={editing.time} onChange={e=>setEditing({...editing,time:e.target.value})}/></label><label className="field">วันที่รดน้ำ</label><div className="days">{DAYS.map((day,i)=><button type="button" key={day} className={editing.days.includes(i)?'selected':''} onClick={()=>setEditing({...editing,days:editing.days.includes(i)?editing.days.filter(x=>x!==i):[...editing.days,i]})}>{day}</button>)}</div><label className="field">ระยะเวลา (วินาที)<input type="number" min="1" max={MAX_SECONDS} required value={editing.duration} onChange={e=>setEditing({...editing,duration:+e.target.value})}/></label><button className="primary" disabled={busy||!editing.days.length}>บันทึก</button></form></div>}
  </div>

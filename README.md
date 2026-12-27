@@ -2,14 +2,14 @@
 
 เว็บควบคุมเครื่องรดน้ำ 2 ช่องสำหรับ NodeMCU V3 ESP8266 — Next.js / TypeScript / Supabase PostgreSQL & Auth / Vercel. ไม่ใช้ Blynk หรือ LINE Notify. UI ภาษาไทย รองรับมือถือ.
 
-## 1. เริ่มด้วย Demo (ไม่ต้องใช้บัญชีหรือฮาร์ดแวร์)
+## 1. เริ่มใช้งานเว็บ
 
 Node.js 24 แนะนำ (20.9+ ตาม Next.js ที่ติดตั้ง).
 ```bash
 npm ci
 npm run dev
 ```
-เปิด http://localhost:3000. โหมด Simulation จำลองปั๊ม 2 ช่อง (ทีละช่อง), ตารางวันเวลา, เซนเซอร์, Wi-Fi หลุด และ log คำสั่ง. ใช้ localStorage แยกตามเบราว์เซอร์; ไม่เรียกฐานข้อมูลจริง. เปิดหน้า การเชื่อมต่อ เพื่อปรับค่าความชื้นและทดสอบ offline. ต้องเปิดหน้าเว็บไว้เพื่อให้เครื่องจำลองทำงาน; การจำลองไม่ใช่ scheduler จริง.
+เปิด http://localhost:3000. เว็บเริ่มที่หน้าเข้าสู่ระบบหรือสมัครสมาชิกเมื่อยังไม่มี Session ที่ใช้ได้ ไม่สร้างหรือแสดงข้อมูลจำลองจาก browser อีกต่อไป หลังเข้าสู่ระบบจะแสดงเฉพาะข้อมูลจากอุปกรณ์ที่บัญชีมีสิทธิ์ (รวมอุปกรณ์ทดสอบที่ลงทะเบียนจริง ถ้ามี) หากยังไม่มีอุปกรณ์จะแสดงสถานะว่าง ต้องตั้งค่า Supabase ตามหัวข้อถัดไป.
 
 ## 2. เตรียม Supabase จริง (แยก project ใหม่)
 
@@ -18,11 +18,11 @@ npm run dev
 3. Authentication > Users: สร้างบัญชี email/password ให้เจ้าของอุปกรณ์ ทดสอบยืนยันบัญชี. คัดลอก UUID.
 4. `node scripts/provision.mjs <USER_UUID> watering-001` สุ่ม Device Token 256-bit และแสดง SQL INSERT ที่มีเฉพาะ SHA-256 hash. รัน SQL ที่ได้. เก็บ token จริงอย่างปลอดภัย; ห้าม commit หรือส่งในแชต.
 5. คัดลอก `.env.example` เป็น `.env.local` ตั้ง SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (publishable หรือ legacy anon key), SUPABASE_SERVICE_ROLE_KEY (legacy service_role JWT สำหรับ REST นี้; ไม่ใช้ secret key format ใหม่). ตัวสุดท้ายเป็น server-only, ห้ามใช้ NEXT_PUBLIC_.
-6. restart dev server, หน้า การเชื่อมต่อ > login. ระบบแสดงรายการอุปกรณ์ที่เปิดใช้งานของบัญชีและสลับได้จาก Sidebar หรือหน้า การเชื่อมต่อ; จดจำอุปกรณ์ที่เลือกใน browser. Session ใช้ HttpOnly cookies (refresh token สูงสุด 30 วันต่อรอบการออก token) และต่ออายุเมื่อหมดอายุ. สมัครสมาชิกผ่าน Supabase Auth; ต้องตั้ง Allowed Redirect URLs และเปิด email signup/confirmation ตามต้องการ. รัน supabase/device_management.sql เพื่อเปิดการลบอุปกรณ์แบบปิดการเชื่อมต่อและเก็บประวัติ (ไม่ลบข้อมูลจริง). ต้องหยุดเครื่องและลบตารางก่อนลบ; ปิดเครื่องจริงด้วยตนเองเพื่อป้องกัน schedule offline.
+6. restart dev server แล้วเข้าสู่ระบบจากหน้าแรก. ระบบแสดงรายการอุปกรณ์ที่เปิดใช้งานของบัญชีและสลับได้จาก Sidebar หรือหน้า การเชื่อมต่อ; จดจำอุปกรณ์ที่เลือกใน browser. Session ใช้ HttpOnly cookies (refresh token สูงสุด 30 วันต่อรอบการออก token) และต่ออายุเมื่อหมดอายุ. สมัครสมาชิกผ่าน Supabase Auth; ต้องตั้ง Allowed Redirect URLs และเปิด email signup/confirmation ตามต้องการ. รัน supabase/device_management.sql เพื่อเปิดการลบอุปกรณ์แบบปิดการเชื่อมต่อและเก็บประวัติ (ไม่ลบข้อมูลจริง). ต้องหยุดเครื่องและลบตารางก่อนลบ; ปิดเครื่องจริงด้วยตนเองเพื่อป้องกัน schedule offline.
 
 ## 3. Vercel
 
-Import repository ที่มี source นี้เป็น Next.js project, Node version 24, ใส่ environment variables ทั้ง 3 ค่า (เฉพาะ server). ใช้ npm ci / npm run build ตาม default. ถ้าไม่ใส่ env, หน้า Simulation ยังใช้ได้ และ API live ไม่เปิดทำงาน. สำหรับ device ต้องมี URL ที่เข้าถึงทาง HTTPS จากบอร์ดได้; อย่าปิด deployment protection จนกว่าจะกำหนดสิทธิ์และตรวจ token ครบ. ตั้ง rate limiting ที่ deployment สำหรับ login/sync และกำหนด retention sensor history; ยังไม่ได้ติดตั้งใน MVP.
+Import repository ที่มี source นี้เป็น Next.js project, Node version 24, ใส่ environment variables ทั้ง 3 ค่า (เฉพาะ server). ใช้ npm ci / npm run build ตาม default. ถ้าไม่ใส่ env จะไม่สามารถเข้าสู่ระบบหรือใช้ API live ได้. สำหรับ device ต้องมี URL ที่เข้าถึงทาง HTTPS จากบอร์ดได้; อย่าปิด deployment protection จนกว่าจะกำหนดสิทธิ์และตรวจ token ครบ. ตั้ง rate limiting ที่ deployment สำหรับ login/sync และกำหนด retention sensor history; ยังไม่ได้ติดตั้งใน MVP.
 
 ## 4. ทดสอบ Mock Device ผ่าน API จริง
 
@@ -31,12 +31,12 @@ Import repository ที่มี source นี้เป็น Next.js project, 
 DEVICE_API_URL=https://your-app.vercel.app/api/device/sync DEVICE_ID=watering-001 DEVICE_TOKEN=<TOKEN> npm run mock
 ```
 PowerShell: ตั้ง `$env:DEVICE_API_URL`, `$env:DEVICE_ID`, `$env:DEVICE_TOKEN` แยกก่อน `npm run mock`.
-เปิด Web App ในโหมด live, ตรวจว่า online และส่ง start. Mock ทำงานภายใน Node.js ไม่ได้สั่งอุปกรณ์จริง. ทดสอบ token ผิด (401), วาล์ว 1/2, คำสั่งหมดอายุ, offline และตารางเวลาไทย.
+เข้าสู่ระบบ Web App, ตรวจว่า online และส่ง start. Mock ทำงานภายใน Node.js ไม่ได้สั่งอุปกรณ์จริง. ทดสอบ token ผิด (401), วาล์ว 1/2, คำสั่งหมดอายุ, offline และตารางเวลาไทย.
 
 ### API contract
 
 - GET /api/session: ตรวจ server configuration
-- POST /api/session: email/password, ส่ง access token ของ Supabase Auth
+- POST /api/session: login/register/refresh/logout; ใช้ HttpOnly cookies สำหรับ session
 - GET /api/dashboard: Authorization Bearer user access token; device + history + commands
 - POST /api/dashboard: {type:"command",device_id,command:{channel:1,action:"start",duration:15}} หรือ {type:"schedules",device_id,schedules:[{id,channel,time:"07:00",days:[1,2],duration:15,enabled:true}]}. Sunday=0.
 - POST /api/device/sync: X-Device-Id, X-Device-Token; JSON reading {temperature,humidity,soil,raw}, relays [false,false], rtc_valid, ready, ack (optional {id,status}). Response: schedules, command (id,channel,action,duration,ttl_ms) หรือ null, server_time.
