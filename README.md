@@ -18,7 +18,7 @@ npm run dev
 3. Authentication > Users: สร้างบัญชี email/password ให้เจ้าของอุปกรณ์ ทดสอบยืนยันบัญชี. คัดลอก UUID.
 4. `node scripts/provision.mjs <USER_UUID> watering-001` สุ่ม Device Token 256-bit และแสดง SQL INSERT ที่มีเฉพาะ SHA-256 hash. รัน SQL ที่ได้. เก็บ token จริงอย่างปลอดภัย; ห้าม commit หรือส่งในแชต.
 5. คัดลอก `.env.example` เป็น `.env.local` ตั้ง SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (publishable หรือ legacy anon key), SUPABASE_SERVICE_ROLE_KEY (legacy service_role JWT สำหรับ REST นี้; ไม่ใช้ secret key format ใหม่). ตัวสุดท้ายเป็น server-only, ห้ามใช้ NEXT_PUBLIC_.
-6. restart dev server, หน้า การเชื่อมต่อ > login. MVP แสดง device แรกของบัญชี; schema รองรับหลาย device แต่ยังไม่มี device selector. Session token ถือใน memory และต้อง login ใหม่เมื่อหมดอายุ/refresh หน้า.
+6. restart dev server, หน้า การเชื่อมต่อ > login. ระบบแสดงรายการอุปกรณ์ที่เปิดใช้งานของบัญชีและสลับได้จาก Sidebar หรือหน้า การเชื่อมต่อ; จดจำอุปกรณ์ที่เลือกใน browser. Session ใช้ HttpOnly cookies (refresh token สูงสุด 30 วันต่อรอบการออก token) และต่ออายุเมื่อหมดอายุ. สมัครสมาชิกผ่าน Supabase Auth; ต้องตั้ง Allowed Redirect URLs และเปิด email signup/confirmation ตามต้องการ. รัน supabase/device_management.sql เพื่อเปิดการลบอุปกรณ์แบบปิดการเชื่อมต่อและเก็บประวัติ (ไม่ลบข้อมูลจริง). ต้องหยุดเครื่องและลบตารางก่อนลบ; ปิดเครื่องจริงด้วยตนเองเพื่อป้องกัน schedule offline.
 
 ## 3. Vercel
 

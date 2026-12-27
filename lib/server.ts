@@ -9,9 +9,9 @@ export async function rest(path:string,method='GET',body?:unknown){
 }
 export async function authRequest(path:string,method='GET',body?:unknown,token?:string){
  const {url,pub}=env();const res=await fetch(url+'/auth/v1/'+path,{method,headers:{apikey:pub,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(!res.ok)throw new ApiError(401,'Authentication failed');return res.json();
+ if(!res.ok)throw new ApiError(res.status===429?429:res.status>=500?503:401,res.status===429?'ลองใหม่ภายหลัง':res.status>=500?'Authentication service unavailable':'Authentication failed');return res.status===204?null:res.json();
 }
-export async function user(req:Request){const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];if(!token)throw new ApiError(401,'Login required');const u=await authRequest('user','GET',undefined,token);if(!u.id)throw new ApiError(401,'Invalid user');return u.id as string}
+export async function user(req:Request){const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||req.headers.get('cookie')?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sw_access='))?.slice(10);if(!token)throw new ApiError(401,'Login required');const u=await authRequest('user','GET',undefined,token);if(!u.id)throw new ApiError(401,'Invalid user');return u.id as string}
 export async function deviceAuth(req:Request){
  const id=req.headers.get('x-device-id')||'',token=req.headers.get('x-device-token')||'';
  if(!/^[a-zA-Z0-9-]{1,64}$/.test(id)||!/^[a-f0-9]{64}$/.test(token))throw new ApiError(401,'Invalid device credentials');
