@@ -13,7 +13,11 @@ export default function Home(){
  const ends=useRef([0,0]),seen=useRef(new Set<string>()),lastReading=useRef(Date.now()),mockOffline=useRef(false);
  useEffect(()=>{setSnapshot(demoSnapshot());try{const s=localStorage.getItem('sw-demo-v1');if(s){const p=JSON.parse(s) as Snapshot;p.device.relays=[false,false];p.device.last_seen=new Date().toISOString();p.commands=p.commands.map(c=>c.status==='claimed'||c.status==='pending'?{...c,status:'expired'}:c);setSnapshot(p)}}catch{}setHydrated(true);fetch('/api/session').then(r=>r.json()).then(v=>setConfigured(v.configured)).catch(()=>{});const i=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(i)},[]);
  useEffect(()=>{if(hydrated&&mode==='demo')localStorage.setItem('sw-demo-v1',JSON.stringify(snapshot))},[snapshot,mode,hydrated]);
- const api=async(path:string,body?:unknown,auth=token)=>{const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j};
+ const api=async(path:string,body?:unknown,auth=token)=>{
+   if(path==='/api/dashboard' && body===undefined && new URLSearchParams(window.location.search).get('device')==='wokwi-001'){
+     path+='?id=wokwi-001';
+   }
+   const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j};
  useEffect(()=>{if(mode!=='live'||!token)return;let cancelled=false;const refresh=()=>api('/api/dashboard',undefined,token).then(v=>{if(!cancelled){setSnapshot(v);setError('')}}).catch(e=>{if(!cancelled)setError(e.message)});refresh();const i=setInterval(refresh,4000);return()=>{cancelled=true;clearInterval(i)}},[mode,token]);
  useEffect(()=>{if(mode!=='demo'||!hydrated)return;const tick=()=>{const n=Date.now();setSnapshot(old=>{
    const d={...old.device,relays:[...old.device.relays]},commands=old.commands.map(c=>({...c}));let changed=false;
