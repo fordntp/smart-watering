@@ -22,6 +22,8 @@ bool matched=false, fsOK=false, active=false, rtcValid=false;
 int activeChannel=0;
 unsigned long activeSince=0,activeLength=0,lastPoll=0,lastStop=0,lastWifi=0;
 String currentCommand="",ackId="",ackStatus="";
+unsigned long pollDelay=POLL_MS,retryDelay=1000;
+String previousId,previousResult;
 float airTemp=NAN,airHumidity=NAN;
 int soilRaw=-1;
 const int relayPins[]={RELAY_1,RELAY_2};
@@ -42,7 +44,7 @@ void writeRelay(int channel,bool on){
 }
 void off(){
  if(HARDWARE_CONFIRMED){writeRelay(1,false);writeRelay(2,false);}
- if(active){active=false;lastStop=millis();if(currentCommand.length()){ackId=currentCommand;ackStatus="completed";currentCommand="";}}
+ if(active){active=false;lastStop=millis();if(currentCommand.length()){pollDelay=0;ackId=currentCommand;ackStatus="completed";currentCommand="";}}
 }
 bool saveJson(const char* path,JsonDocument& data){
  if(!fsOK)return false;
@@ -77,7 +79,7 @@ bool readClock(RtcDateTime& now){
  return now.IsValid()&&now.Year()>=2026&&now.Year()<=2099;
 }
 void scheduleTick(){
- if(!matched||!pinsOK()||!fsOK||active||millis()-lastStop<MIN_REST_MS)return;
+ if(ackId.length()||!matched||!pinsOK()||!fsOK||active||millis()-lastStop<MIN_REST_MS)return;
  RtcDateTime n;rtcValid=readClock(n);if(!rtcValid)return;
  char hhmm[6];snprintf(hhmm,sizeof(hhmm),"%02u:%02u",n.Hour(),n.Minute());
  char day[11];snprintf(day,sizeof(day),"%04u-%02u-%02u",n.Year(),n.Month(),n.Day());
@@ -108,6 +110,10 @@ bool validSchedules(JsonVariant v){
 }
 void syncCloud(){
  if(active||WiFi.status()!=WL_CONNECTED||time(nullptr)<1700000000||!ca)return;
+ // Until a validated response arrives, retain ACK and back off.
+ pollDelay=retryDelay;
+ retryDelay=retryDelay>=16000?30000:retryDelay*2;
+ const bool confirming=ackId.length()>0;
  readSensors();RtcDateTime n;rtcValid=readClock(n);
  StaticJsonDocument<512> req;
  JsonObject reading=req.createNestedObject("reading");
@@ -119,7 +125,7 @@ void syncCloud(){
  else reading["soil"]=nullptr;
  JsonArray states=req.createNestedArray("relays");states.add(false);states.add(false);
  req["profile"]=layoutName(LAYOUT);
- req["rtc_valid"]=rtcValid;req["ready"]=pinsOK()&&fsOK&&millis()-lastStop>=MIN_REST_MS;
+ req["rtc_valid"]=rtcValid;req["ready"]=!confirming&&pinsOK()&&fsOK&&millis()-lastStop>=MIN_REST_MS;
  if(ackId.length()){JsonObject a=req.createNestedObject("ack");a["id"]=ackId;a["status"]=ackStatus;}
  String payload;serializeJson(req,payload);
  BearSSL::WiFiClientSecure client;client.setTrustAnchors(ca);client.setTimeout(3000);
@@ -128,11 +134,14 @@ void syncCloud(){
  http.addHeader("Content-Type","application/json");http.addHeader("X-Device-Id",DEVICE_ID);http.addHeader("X-Device-Token",DEVICE_TOKEN);
  unsigned long sent=millis();int status=http.POST(payload);String response=status==200?http.getString():"";http.end();
  Serial.printf("Cloud HTTP %d\n",status);if(status==409||status==401)matched=false;
+ if(status==401||status==403||status==409||status==429)pollDelay=60000;
  if(status!=200)return;
  DynamicJsonDocument reply(6144);if(deserializeJson(reply,response))return;
  if(strcmp(reply["profile"]|"",layoutName(LAYOUT))){schedules.clear();fsOK=false;return;}
- matched=true;ackId="";ackStatus="";
+ if(!reply.containsKey("command")||(!reply["command"].isNull()&&(confirming||!reply["command"].is<JsonObject>())))return;
  if(!validSchedules(reply["schedules"])){matched=false;return;}
+ matched=true;pollDelay=POLL_MS;retryDelay=1000;
+ if(confirming){previousId=ackId;previousResult=ackStatus;ackId="";ackStatus="";Serial.println("ACK sync OK");}
  if(fsOK){
   String before,after;serializeJson(schedules,before);serializeJson(reply["schedules"],after);
   if(before!=after){schedules.set(reply["schedules"]);if(schedules.overflowed()||!saveJson(schedulePath,schedules))fsOK=false;}
@@ -140,7 +149,9 @@ void syncCloud(){
  JsonObject cmd=reply["command"];if(cmd.isNull())return;
  String id=cmd["id"]|"";String action=cmd["action"]|"";int ch=cmd["channel"]|0,sec=cmd["duration"]|0;
  unsigned long ttl=cmd["ttl_ms"]|0;
- if(!id.length())return;
+ if(id.length()!=36)return;
+ pollDelay=0;
+ if(id==previousId){ackId=id;ackStatus=previousResult;return;}
  if(millis()-sent>=ttl){ackId=id;ackStatus="failed";return;}
  if(action=="stop"){off();ackId=id;ackStatus="completed";}
  else if(action!="start"||!startRun(ch,sec,id)){ackId=id;ackStatus="failed";}
@@ -174,6 +185,6 @@ void loop(){
  if(active){driveCycle(n-activeSince);delay(1);return;}
  if(WiFi.status()!=WL_CONNECTED&&n-lastWifi>=15000){lastWifi=n;WiFi.reconnect();}
  scheduleTick();
- if(!active&&n-lastPoll>=POLL_MS){lastPoll=n;syncCloud();}
+ if(!active&&n-lastPoll>=pollDelay&&WiFi.status()==WL_CONNECTED&&ca&&time(nullptr)>=1700000000){syncCloud();lastPoll=millis();}
  delay(1);
 }
