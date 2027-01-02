@@ -9,10 +9,11 @@ async function owned(owner:string,id?:string){
 }
 export async function GET(req:Request){try{
  const owner=await user(req),selected=new URL(req.url).searchParams.get('id');
- const devices=await rest('sw_devices?owner_id=eq.'+encodeURIComponent(owner)+'&enabled=eq.true&select=id,name,profile,last_seen&order=name,id');
- const active=devices.find((d:{id:string})=>d.id===selected)||devices[0];
+ const available=await rest('sw_devices?owner_id=eq.'+encodeURIComponent(owner)+'&enabled=eq.true&select=id,name,profile,last_seen,reading,relays,rtc_valid,schedules,panel&order=name,id');
+ const devices=available.map(({id,name,profile,last_seen}:{id:string;name:string;profile:string;last_seen:string|null})=>({id,name,profile,last_seen}));
+ const active=available.find((d:{id:string})=>d.id===selected)||available[0];
  if(!active)return Response.json({device:null,history:[],commands:[],devices},{headers:{'Cache-Control':'no-store'}});
- const device=await owned(owner,active.id),id=encodeURIComponent(device.id);
+ const device=active,id=encodeURIComponent(device.id);
  const [history,commands]=await Promise.all([rest('sw_readings?device_id=eq.'+id+'&select=temperature,humidity,soil,raw,at&order=at.desc&limit=144'),rest('sw_commands?device_id=eq.'+id+'&select=id,channel,action,duration,status,created_at,expires_at&order=created_at.desc&limit=20')]);
  return Response.json({device,history:history.reverse(),commands,devices},{headers:{'Cache-Control':'no-store'}})
  }catch(e){return errorResponse(e)}}

@@ -1,4 +1,5 @@
 'use client';
+import {pending} from '../lib/panel';
 import {DevicePanel} from './DevicePanel';
 import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowUpRight,CalendarClock,Check,CircleHelp,Clock,Cloud,CloudOff,Droplets,LayoutDashboard,Leaf,LogOut,Menu,Plus,Power,Settings2,Sprout,Thermometer,Trash2,Wifi,X} from 'lucide-react';
@@ -36,7 +37,8 @@ export default function Home(){
   if(id)try{localStorage.setItem('sw-selected-device',id)}catch{}
  };
  const dashboard=()=>api('/api/dashboard'+(selection.current?'?id='+encodeURIComponent(selection.current):'')) as Promise<Dashboard>;
- const loadDashboard=async()=>{const n=generation.current;const data=await dashboard();if(n===generation.current&&live.current)applyDashboard(data)};
+ const latestRequest=useRef(0);
+ const loadDashboard=async()=>{const n=generation.current,seq=++latestRequest.current;const data=await dashboard();if(seq===latestRequest.current&&n===generation.current&&live.current){applyDashboard(data);setNow(Date.now())}};
  const startLive=async()=>{
   live.current=true;generation.current++;selection.current=new URLSearchParams(window.location.search).get('device')||'';
   if(!selection.current)try{selection.current=localStorage.getItem('sw-selected-device')||''}catch{}
@@ -47,7 +49,13 @@ export default function Home(){
   (async()=>{try{const v=await request('/api/session');setConfigured(v.configured);if(v.authenticated||v.canRefresh){if(!v.authenticated)await refreshSession();await startLive()}}catch(e){if(!(e instanceof RequestError&&e.status===401))setError((e as Error).message)}finally{setRestoring(false)}})();
   const i=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(i)
  },[]);
- useEffect(()=>{if(mode!=='live'||restoring)return;let cancelled=false;const refresh=async()=>{if(loading.current||cancelled||!live.current)return;loading.current=true;try{await loadDashboard()}catch(e){if(!cancelled)setError((e as Error).message)}finally{loading.current=false}};const i=setInterval(refresh,4000);return()=>{cancelled=true;clearInterval(i)}},[mode,restoring]);
+ const meta=snapshot.device.reading?.meta;
+ const awaitingAck=!!meta&&pending(snapshot.device.panel||{},meta,now);
+ const refreshMs=awaitingAck||snapshot.commands.some(c=>c.status==='pending'||c.status==='claimed')?1000:tab==='settings'?2500:4000;
+ useEffect(()=>{if(mode!=='live'||restoring||busy)return;let cancelled=false;const refresh=async()=>{if(loading.current||cancelled||!live.current)return;loading.current=true;try{await loadDashboard()}catch(e){if(!cancelled)setError((e as Error).message)}finally{loading.current=false}};const i=setInterval(()=>{if(!document.hidden)void refresh()},refreshMs);
+ const resume=()=>{if(!document.hidden)void refresh()};
+ document.addEventListener('visibilitychange',resume);
+ return()=>{cancelled=true;clearInterval(i);document.removeEventListener('visibilitychange',resume)}},[mode,restoring,busy,refreshMs]);
  async function switchDevice(id:string){if(busy||id===selection.current)return;setBusy(true);generation.current++;selection.current=id;setSelected(id);setSnapshot(emptySnapshot());setEditing(null);setError('');setNotice('');
   try{await loadDashboard()}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
@@ -70,9 +78,9 @@ export default function Home(){
  }
  async function panelAction(action:string){
   if(busy||!live.current||!d.id)return;setBusy(true);setError('');setNotice('');
-  try{await api('/api/dashboard',{type:'panel',device_id:d.id,action,boot:r?.meta?.boot,rev:d.panel?.rev||''});await loadDashboard();
+  try{setNotice('กำลังส่งคำสั่ง…');await api('/api/dashboard',{type:'panel',device_id:d.id,action,boot:r?.meta?.boot,rev:d.panel?.rev||''});await loadDashboard();setNotice('');
    if(['dry','wet','clear'].includes(action))setNotice('บันทึกค่าแล้ว รอผลการวัดรอบถัดไป')
-  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }catch(e){setNotice('');setError((e as Error).message)}finally{setBusy(false)}
  }
  async function command(channel:1|2,action:'start'|'stop',seconds=duration){
   if(busy||!live.current||!d.id)return;setBusy(true);setError('');try{await api('/api/dashboard',{type:'command',device_id:d.id,command:{channel,action,duration:action==='start'?seconds:0}});await loadDashboard();setNotice('ส่งคำสั่งแล้ว · รออุปกรณ์ยืนยัน')}catch(e){setError((e as Error).message)}finally{setBusy(false)}
