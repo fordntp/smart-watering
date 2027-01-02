@@ -30,9 +30,9 @@ export function DevicePanel({d,now,busy,send,test}:{d:Device;now:number;busy:boo
  {ack&&<div className="swack" role="status">{waiting?<Radio size={18}/>:m.ok&&p.rev===m.ack?<CheckCircle2 size={18}/>:<Activity size={18}/>}{ack}</div>}
  <div className="swgrid"><div className="swcard"><h2><SlidersHorizontal size={19}/>เซ็นเซอร์</h2>
  <p>เปิดหลังตรวจขาและแรงดันแล้วเท่านั้น ปิดใหม่ทุกครั้งที่บอร์ดเริ่มทำงาน</p>
- {rows.map(([a,t,v],i)=>{const on=!!(m.mask&(1<<i));return <div className="swline swrow" key={a}><div><b>{t}</b><p>{on?v:'ปิดอยู่'}</p></div>
- <button role="switch" aria-checked={on} aria-label={t} disabled={blocked} onClick={()=>on?send(a+'Off'):ask(a+'On','ยืนยันว่าตรวจขาและแรงดันของ '+t+' แล้ว')}>{on?'เปิด':'ปิด'}</button></div>})}
- <div className="swbuttons"><button disabled={blocked} onClick={()=>ask('all','ยืนยันว่าตรวจขาและแรงดันเซ็นเซอร์ทั้งสามแล้ว')}>เปิดทั้ง 3 ตัว</button>{btn('none','ปิดทั้งหมด')}</div>
+ {rows.map(([a,t,v],i)=>{const on=!!(m.mask&(1<<i));return <div className="swline swrow" key={a}><div><b>{t}</b><p>{on?'เปิดอยู่ · '+v:'ปิดอยู่'}</p></div>
+ <button type="button" className={on?'':'swmain'} aria-label={(on?'ปิด':'เปิด')+' '+t} disabled={blocked} onClick={()=>on?send(a+'Off'):ask(a+'On','ยืนยันว่าตรวจขาและแรงดันของ '+t+' แล้ว')}>{on?'ปิด':'เปิด'}</button></div>})}
+ <div className="swbuttons"><button disabled={blocked||m.mask===7} onClick={()=>ask('all','ยืนยันว่าตรวจขาและแรงดันเซ็นเซอร์ทั้งสามแล้ว')}>เปิดทั้ง 3 ตัว</button>{btn('none','ปิดทั้งหมด',m.mask===0)}</div>
  <details><summary>เทียบค่าความชื้นดิน</summary><p>วัดตอนดินแห้ง แล้ววัดอีกครั้งตอนดินชื้น ค่าที่บันทึกต้องห่างกันอย่างน้อย 10 หน่วย</p><p>แห้ง {p.dry??'—'} · เปียก {p.wet??'—'}</p>
  <div className="swbuttons">{btn('dry','เก็บค่าแห้ง',!validRaw)}{btn('wet','เก็บค่าเปียก',!validRaw)}{btn('clear','ล้างค่า')}</div></details></div>
  <div className="swcard"><h2><LockKeyhole size={19}/>ปั๊มและรีเลย์</h2><p>{m.known?'ขา D'+m.pin+' · Active '+(m.low?'LOW':'HIGH'):'ต้องยืนยันช่องรีเลย์ที่เครื่องครั้งแรก'}</p>
