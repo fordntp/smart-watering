@@ -32,7 +32,7 @@ export function DevicePanel({d,now,busy,send,test}:{d:Device;now:number;busy:boo
  {!m?<div className="swcard"><h2>เตรียมเครื่องสำหรับการตั้งค่าผ่านแอป</h2><p>ต้องใช้เฟิร์มแวร์ v4 และรอให้เครื่องส่งข้อมูลรอบแรก หากใช้ v3 อยู่ ให้อัปเดตผ่าน Wi-Fi ที่หน้าบอร์ด ขณะปิดโหลดและล็อกปั๊ม</p></div>:<>
  {ack&&<div className="swack" role="status">{waiting?<Radio size={18}/>:m.ok&&p.rev===m.ack?<CheckCircle2 size={18}/>:<Activity size={18}/>}{ack}</div>}
  <div className="swgrid"><div className="swcard"><h2><SlidersHorizontal size={19}/>เซ็นเซอร์</h2>
- <p>เปิดหลังตรวจขาและแรงดันแล้วเท่านั้น ปิดใหม่ทุกครั้งที่บอร์ดเริ่มทำงาน</p>
+ <p>สถานะด้านล่างมาจากบอร์ด การเปิดหรือปิดจากหน้านี้มีผลจนกว่าเครื่องจะเริ่มใหม่</p>
  {rows.map(([a,t,v],i)=>{const on=!!(m.mask&(1<<i));return <div className="swline swrow" key={a}><div><b>{t}</b><p>{on?'เปิดอยู่ · '+v:'ปิดอยู่'}</p></div>
  <button type="button" className={on?'':'swmain'} aria-label={(on?'ปิด':'เปิด')+' '+t} disabled={blocked} onClick={()=>on?send(a+'Off'):ask(a+'On','ยืนยันว่าตรวจขาและแรงดันของ '+t+' แล้ว')}>{on?'ปิด':'เปิด'}</button></div>})}
  <div className="swbuttons"><button disabled={blocked||m.mask===7} onClick={()=>ask('all','ยืนยันว่าตรวจขาและแรงดันเซ็นเซอร์ทั้งสามแล้ว')}>เปิดทั้ง 3 ตัว</button>{btn('none','ปิดทั้งหมด',m.mask===0)}</div>
