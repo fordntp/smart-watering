@@ -51,12 +51,12 @@ export default function Home(){
  },[]);
  const meta=snapshot.device.reading?.meta;
  const awaitingAck=!!meta&&pending(snapshot.device.panel||{},meta,now);
- const refreshMs=awaitingAck||snapshot.commands.some(c=>c.status==='pending'||c.status==='claimed')?1000:tab==='settings'?2500:4000;
- useEffect(()=>{if(mode!=='live'||restoring||busy)return;let cancelled=false;const refresh=async()=>{if(loading.current||cancelled||!live.current)return;loading.current=true;try{await loadDashboard()}catch(e){if(!cancelled)setError((e as Error).message)}finally{loading.current=false}};const i=setInterval(()=>{if(!document.hidden)void refresh()},refreshMs);
+ const refreshMs=2000;
+ useEffect(()=>{if(mode!=='live'||restoring||busy)return;let cancelled=false;const refresh=async()=>{if(document.hidden||loading.current||cancelled||!live.current)return;loading.current=true;try{await loadDashboard()}catch(e){if(!cancelled)setError((e as Error).message)}finally{loading.current=false}};const i=setInterval(()=>{if(!document.hidden)void refresh()},refreshMs);
  const resume=()=>{if(!document.hidden)void refresh()};
  document.addEventListener('visibilitychange',resume);
  return()=>{cancelled=true;clearInterval(i);document.removeEventListener('visibilitychange',resume)}},[mode,restoring,busy,refreshMs]);
- async function switchDevice(id:string){if(busy||id===selection.current)return;setBusy(true);generation.current++;selection.current=id;setSelected(id);setSnapshot(emptySnapshot());setEditing(null);setError('');setNotice('');
+ async function switchDevice(id:string){if(busy||id===selection.current)return;setStopError('');setBusy(true);generation.current++;selection.current=id;setSelected(id);setSnapshot(emptySnapshot());setEditing(null);setError('');setNotice('');
   try{await loadDashboard()}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const deviceSelector=<select aria-label="เลือกอุปกรณ์" disabled={busy||devices.length===0} value={selected} onChange={e=>switchDevice(e.target.value)}>{!selected&&<option value="">ยังไม่มีอุปกรณ์</option>}{devices.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>;
@@ -66,6 +66,10 @@ export default function Home(){
  const profile=d.profile??'LOCKED';
  const dual=profile==='DUAL_ZONE',locked=profile==='LOCKED';
  const hasSecond=d.schedules.some(s=>s.channel===2);
+ const age=d.last_seen?Math.max(0,Math.floor((now-Date.parse(d.last_seen))/1000)):Infinity;
+ const single=hasDevice&&profile==='SINGLE_PUMP'&&!cloud;
+ const stoppingPanel=d.panel?.action==='lock'&&d.panel.boot===meta?.boot;
+ const stopMessage=stoppingPanel&&meta?(awaitingAck?'รอเครื่องตอบรับคำสั่งหยุด':d.panel?.rev===meta.ack&&meta.ok&&!meta.armed&&!d.relays.some(Boolean)?'เครื่องยืนยันหยุดส่งสัญญาณแล้ว':'ยังยืนยันไม่ได้ ใช้ OFF ที่ตู้'):'';
  const running=d.relays.some(Boolean)||snapshot.commands.some(c=>['claimed','pending'].includes(c.status));
  async function changeProfile(next:Profile){
   if(busy||running||profile===next)return;
@@ -75,6 +79,17 @@ export default function Home(){
    await loadDashboard();
    setNotice('เปลี่ยนรูปแบบเครื่องจำลองแล้ว');
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ const [stopError,setStopError]=useState('');
+ const stopping=useRef(false);
+ async function stopNow(){
+  if(!live.current||!d.id||stopping.current)return;
+  stopping.current=true;setStopError('กำลังขอหยุด · หากเร่งด่วนใช้ OFF ที่ตู้');
+  try{
+   await api('/api/dashboard',{type:'panel',device_id:d.id,action:'lock',boot:meta?.boot});
+   setStopError('');await loadDashboard();
+  }catch{setStopError('ยังยืนยันการหยุดไม่ได้ ใช้ OFF ที่ตู้ทันที')}
+  finally{stopping.current=false}
  }
  async function panelAction(action:string){
   if(busy||!live.current||!d.id)return;setBusy(true);setError('');setNotice('');
@@ -98,7 +113,7 @@ export default function Home(){
  const readings=[{label:'ความชื้นในดิน',value:fmt(r?.soil),unit:'%',icon:Sprout,color:'green',sub:'Soil moisture'},{label:'อุณหภูมิอากาศ',value:fmt(r?.temperature,1),unit:'°C',icon:Thermometer,color:'orange',sub:'Air temperature'},{label:'ความชื้นอากาศ',value:fmt(r?.humidity),unit:'%',icon:Droplets,color:'blue',sub:'Air humidity'}];
  if(restoring||mode==='signed-out')return <div className="auth-shell">
  <section className="auth-card" aria-labelledby="auth-title">
- <div className="brand auth-brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>GARDEN CONTROL</small></div></div>
+ <div className="brand auth-brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>IRRIGATION</small></div></div>
  <h1 id="auth-title">{register?'สมัครสมาชิก':'เข้าสู่ระบบ'}</h1>
  <p>{register?'สร้างบัญชีเพื่อจัดการอุปกรณ์ของคุณ':'เข้าสู่ระบบเพื่อดูข้อมูลและควบคุมเครื่องรดน้ำ'}</p>
  {restoring?<div className="auth-loading" role="status"><span className="auth-spinner"/>กำลังตรวจสอบการเข้าสู่ระบบ…</div>:<>
@@ -115,11 +130,11 @@ export default function Home(){
  </section>
  </div>;
  return <div className="shell">
- <aside className={mobile?'sidebar show':'sidebar'}><div className="brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>GARDEN CONTROL</small></div></div>
+ <aside className={mobile?'sidebar show':'sidebar'}><div className="brand"><div className="brand-icon"><Sprout size={25}/></div><div>Smart<span>Watering</span><small>IRRIGATION</small></div></div>
  <div className="nav-title">Workspace</div><nav>{nav.map(n=><button className={tab===n.id?'nav active':'nav'} key={n.id} onClick={()=>{setTab(n.id);setMobile(false)}}><n.icon size={19}/>{n.label}</button>)}</nav>
  <div className="side-bottom"><div className="device-select"><label>อุปกรณ์ปัจจุบัน</label>{deviceSelector}</div><div className="device-mini"><span className={online?'dot':'dot off'}/><div><strong>{d.name}</strong><small>{cloud?'Cloud Simulator':d.id.startsWith('wokwi')?'Wokwi ESP32':'Live device'}</small></div></div><button className="nav" onClick={()=>{setTab('settings');setMobile(false)}}><CircleHelp size={18}/> ตั้งค่าอุปกรณ์</button></div></aside>
- <main><header><button className="icon-btn hamburger" onClick={()=>setMobile(!mobile)} aria-label="เมนู"><Menu/></button><div className="crumb">My garden <span>/</span> {nav.find(n=>n.id===tab)?.label}</div><div className="header-right"><span className="mode"><Cloud size={15}/>{cloud?'Cloud Simulator':'Live device'}</span><button className="avatar" onClick={()=>setTab('settings')} aria-label="การตั้งค่า">SW</button></div></header>
- <div className="content"><div className="heading"><div><p className="eyebrow"><Leaf size={15}/> SMART IRRIGATION</p><h1>{tab==='overview'?'สวนของฉัน':tab==='schedule'?'ตารางรดน้ำ':tab==='activity'?'ประวัติคำสั่ง':'ตั้งค่าอุปกรณ์'}</h1><p>{tab==='overview'?'ตรวจสอบสภาพแวดล้อมและควบคุมการรดน้ำ':tab==='schedule'?'กำหนดวัน เวลา และระยะเวลารดน้ำ (เวลาไทย)':tab==='activity'?'ติดตามสถานะคำสั่งจากแอปถึงอุปกรณ์':'จัดการบัญชีและอุปกรณ์ที่เชื่อมต่อ'}</p></div><div className={online?'connection':'connection disconnected'}>{online?<Wifi size={17}/>:<CloudOff size={17}/>} {online?'Online':'Offline'}</div></div>
+ <main><header><button className="icon-btn hamburger" onClick={()=>setMobile(!mobile)} aria-label="เมนู"><Menu/></button><div className="crumb">Smart Watering <span>/</span> {nav.find(n=>n.id===tab)?.label}</div><div className="header-right">{single&&<button className="panic" onClick={stopNow}><span aria-hidden="true">■</span> หยุดฉุกเฉิน</button>}<span className="mode"><Cloud size={15}/>{cloud?'Cloud Simulator':'Live device'}</span><button className="avatar" onClick={()=>setTab('settings')} aria-label="การตั้งค่า">SW</button></div></header>
+ <div className="content"><div className="heading"><div><p className="eyebrow"><Leaf size={15}/> SMART IRRIGATION</p><h1>{tab==='overview'?'ภาพรวมการรดน้ำ':tab==='schedule'?'ตารางรดน้ำ':tab==='activity'?'ประวัติคำสั่ง':'ตั้งค่าอุปกรณ์'}</h1><p>{tab==='overview'?'ตรวจสอบสภาพแวดล้อมและควบคุมการรดน้ำ':tab==='schedule'?'กำหนดวัน เวลา และระยะเวลารดน้ำ (เวลาไทย)':tab==='activity'?'ติดตามสถานะคำสั่งจากแอปถึงอุปกรณ์':'จัดการบัญชีและอุปกรณ์ที่เชื่อมต่อ'}</p></div><div className={online?'connection':'connection disconnected'}>{online?<Wifi size={17}/>:<CloudOff size={17}/>} {online?'Online':'Offline'}</div></div>
  {mode==='live'&&hasDevice&&<section className="profile-box">
  <div><strong>{cloud?'เครื่องจำลองบนคลาวด์':d.name} · {profiles[profile]}</strong>
  <p>{locked?'ยังไม่เปิดให้สั่งงาน จนกว่าจะยืนยันวงจร':dual?'ควบคุมแยก 2 ช่อง · เปิดทีละช่อง':profile==='PUMP_VALVE'?'คำสั่งเดียวควบคุมปั๊มและวาล์วร่วมกัน':'ใช้ปั๊มเพียงตัวเดียว'}
@@ -128,12 +143,22 @@ export default function Home(){
  {cloud&&<select aria-label="รูปแบบเครื่องจำลอง" value={profile} disabled={busy||running||!!editing} onChange={e=>changeProfile(e.target.value as Profile)}>
  {(['DUAL_ZONE','SINGLE_PUMP','PUMP_VALVE'] as const).map(p=><option key={p} value={p} disabled={hasSecond&&p!=='DUAL_ZONE'}>{profiles[p]}</option>)}</select>}
  </section>}
- {hasDevice&&tab!=='settings'&&profile==='SINGLE_PUMP'&&!cloud&&<button className="primary small" onClick={()=>setTab('settings')}><Settings2 size={17}/> ตั้งค่าอุปกรณ์ · {r?.meta?(r.meta.armed?'อนุญาตปั๊มแล้ว':'ปั๊มล็อกอยู่'):'ตรวจรุ่นเครื่อง'}</button>}
+ {single&&<section className="station">
+ <div><small>SMART WATERING　/　{meta?'v'+meta.fw:'รอข้อมูล'}</small>
+ <h2>{d.name}</h2>
+ <div className="signals"><span>{age<10?'ออนไลน์':age<45?'ข้อมูลล่าช้า':'ขาดการติดต่อ'}</span>
+ {Number.isFinite(age)&&<span>รับข้อมูล {age} วิที่แล้ว</span>}<span>ตรวจทุก 2 วิ</span>{meta&&<span>{meta.rssi} dBm</span>}</div></div>
+ <div className="pumpSummary"><b>{age>=10?'รอสถานะล่าสุด':d.relays[0]?'กำลังส่งสัญญาณเปิด':meta?.ready?'พร้อมรับคำสั่ง':'หยุดส่งสัญญาณ'}</b>
+ <p>{d.id==='watering-001'?'AUTO ยังไม่ยืนยันการจ่ายน้ำ · ':''}ไม่มีเซ็นเซอร์วัดการไหล</p>
+ <p>หยุดทันทีใช้ OFF ที่ตู้ · แอปหยุด MAN ไม่ได้</p>
+ {tab!=='settings'&&<button onClick={()=>setTab('settings')}>ดูเซ็นเซอร์และการเชื่อมต่อ →</button>}</div>
+ {(stopError||stopMessage)&&<strong role="status">{stopError||stopMessage}</strong>}
+ </section>}
  {error&&<div className="alert error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}{notice&&<div className="alert"><Check size={17}/>{notice}<button onClick={()=>setNotice('')}><X size={16}/></button></div>}
  {!restoring&&!hasDevice&&tab!=='settings'&&<article className="panel"><h2>ยังไม่มีอุปกรณ์</h2><p>บัญชีนี้ยังไม่ได้ลงทะเบียนอุปกรณ์ กรุณาติดต่อผู้ดูแลเพื่อเพิ่มอุปกรณ์</p><button className="secondary" onClick={()=>setTab('settings')}>ตั้งค่าอุปกรณ์</button></article>}
  {restoring&&<article className="panel">กำลังตรวจสอบการเข้าสู่ระบบ…</article>}
  {tab==='overview'&&hasDevice&&!restoring&&<><section className="stats">{readings.map(a=><article className="stat" key={a.label}><div className={'metric-icon '+a.color}><a.icon size={23}/></div><div className="stat-label">{a.label}</div><div className="number">{a.value}<span>{a.unit}</span></div><small>{a.sub}</small></article>)}</section>
- <section className="middle"><article className="panel chart"><div className="panel-head"><div><h2>ความชื้นในดิน</h2><p>ประวัติการวัดล่าสุด</p></div><span className="subtle-tag"><Activity size={14}/> Sensor data</span></div><Chart history={snapshot.history}/></article><article className="panel controls"><div className="panel-head"><div><h2>ควบคุมการรดน้ำ</h2><p>รดน้ำตามเวลาที่กำหนด</p></div><Power size={20}/></div><label className="field">ระยะเวลา<select value={duration} onChange={e=>setDuration(+e.target.value)}>{[5,10,15,20,30].map(s=><option key={s} value={s}>{s} วินาที</option>)}</select></label>{([1,2] as const).filter(ch=>dual||ch===1).map(ch=><div className="valve" key={ch}><div className={'valve-icon '+(d.relays[ch-1]?'running':'')}><Droplets size={21}/></div><div className="grow"><strong>{dual?'โซน '+ch:profiles[profile]}</strong><small>{d.relays[ch-1]?'กำลังรดน้ำ':snapshot.commands.some(c=>c.channel===ch&&c.status==='claimed')?'ส่งถึงอุปกรณ์แล้ว':snapshot.commands.some(c=>c.channel===ch&&c.status==='pending')?'รอคำสั่ง':r?.meta&&!r.meta.armed?'ล็อกอยู่':r?.meta&&!r.meta.ready?'รอเครื่องพร้อม':'พร้อมทำงาน'}</small></div><button className={d.relays[ch-1]?'stop':'primary small'} disabled={busy||locked||!online||(!d.relays[ch-1]&&!!r?.meta&&!r.meta.ready)||(!d.relays[ch-1]&&(d.relays.some(Boolean)||snapshot.commands.some(c=>c.status==='claimed'||c.status==='pending')))} onClick={()=>command(ch,d.relays[ch-1]?'stop':'start')}>{d.relays[ch-1]?'หยุด':'เริ่ม'}</button></div>)}<p className="note">{cloud&&profile==='PUMP_VALVE'&&<>ปั๊ม {d.relays[0]?'เปิด':'ปิด'} · วาล์ว {d.relays[1]?'เปิด':'ปิด'}<br/></>}สูงสุด {MAX_SECONDS} วินาทีต่อรอบ · เครื่องจริงรายงานสถานะเมื่อจบรอบ · หยุดฉุกเฉินที่ตู้</p></article></section>
+ <section className="middle"><article className="panel chart"><div className="panel-head"><div><h2>ความชื้นในดิน</h2><p>ประวัติการวัดล่าสุด</p></div><span className="subtle-tag"><Activity size={14}/> ค่าที่วัดได้</span></div><Chart history={snapshot.history}/></article><article className="panel controls"><div className="panel-head"><div><h2>ควบคุมการรดน้ำ</h2><p>รดน้ำตามเวลาที่กำหนด</p></div><Power size={20}/></div><label className="field">ระยะเวลา<select value={duration} onChange={e=>setDuration(+e.target.value)}>{[5,10,15,20,30].map(s=><option key={s} value={s}>{s} วินาที</option>)}</select></label>{([1,2] as const).filter(ch=>dual||ch===1).map(ch=><div className="valve" key={ch}><div className={'valve-icon '+(d.relays[ch-1]?'running':'')}><Droplets size={21}/></div><div className="grow"><strong>{dual?'โซน '+ch:profiles[profile]}</strong><small>{d.relays[ch-1]?'ส่งสัญญาณเปิด':snapshot.commands.some(c=>c.channel===ch&&c.status==='claimed')?'ส่งถึงอุปกรณ์แล้ว':snapshot.commands.some(c=>c.channel===ch&&c.status==='pending')?'รอคำสั่ง':r?.meta&&!r.meta.armed?'ล็อกอยู่':r?.meta&&!r.meta.ready?'รอเครื่องพร้อม':'พร้อมทำงาน'}</small></div><button className={d.relays[ch-1]?'stop':'primary small'} disabled={busy||locked||!online||(!d.relays[ch-1]&&single&&(!meta?.ready||!meta.low||age>=10||awaitingAck||!!stopError))||(!d.relays[ch-1]&&(d.relays.some(Boolean)||snapshot.commands.some(c=>c.status==='claimed'||c.status==='pending')))} onClick={()=>single&&d.relays[ch-1]?stopNow():command(ch,d.relays[ch-1]?'stop':'start')}>{d.relays[ch-1]?'หยุด':'เริ่ม'}</button></div>)}<p className="note">{cloud&&profile==='PUMP_VALVE'&&<>ปั๊ม {d.relays[0]?'เปิด':'ปิด'} · วาล์ว {d.relays[1]?'เปิด':'ปิด'}<br/></>}สูงสุด {MAX_SECONDS} วินาทีต่อรอบ · สถานะแสดงคำสั่งที่ส่งไปยังเครื่อง · หยุดฉุกเฉินที่ตู้</p></article></section>
  <section className="middle bottom"><article className="panel"><div className="panel-head"><div><h2>ตารางรดน้ำ</h2><p>รายการที่บันทึกในระบบ</p></div><button className="text-btn" onClick={()=>setTab('schedule')}>จัดการ <ArrowUpRight size={15}/></button></div><Schedules list={d.schedules.slice(0,3)} /></article><article className="panel"><div className="panel-head"><div><h2>สถานะอุปกรณ์</h2><p>{d.id}</p></div><Cloud size={22}/></div><div className="health"><span>Wi-Fi / Cloud</span><strong className={online?'ok':''}>{online?'เชื่อมต่อ':'ไม่เชื่อมต่อ'}</strong></div><div className="health"><span>{cloud?'นาฬิกาจำลอง':'DS1302 RTC'}</span><strong className={d.rtc_valid?'ok':''}>{d.rtc_valid?'เวลาพร้อมใช้':'ยังไม่พร้อม'}</strong></div><div className="health"><span>ข้อมูลล่าสุด</span><strong>{d.last_seen?time(d.last_seen):'—'}</strong></div></article></section></>}
  {tab==='schedule'&&hasDevice&&!restoring&&<article className="panel"><div className="panel-head"><div><h2>รายการรดน้ำ</h2><p>สูงสุด 8 รายการ · 1–30 วินาทีต่อรอบ</p></div><button className="primary" disabled={busy||locked||d.schedules.length>=8} onClick={()=>setEditing({id:uid(),channel:1,time:'07:00',days:[1,2,3,4,5,6,0],duration:15,enabled:true})}><Plus size={17}/> เพิ่มเวลา</button></div><Schedules list={d.schedules} edit={setEditing} remove={s=>saveSchedules(d.schedules.filter(x=>x.id!==s.id))} toggle={s=>saveSchedules(d.schedules.map(x=>x.id===s.id?{...x,enabled:!x.enabled}:x))}/></article>}
  {tab==='activity'&&hasDevice&&!restoring&&<article className="panel"><div className="panel-head"><div><h2>คำสั่งล่าสุด</h2><p>ประวัติการรดน้ำและการยืนยัน</p></div></div>{snapshot.commands.length===0?<div className="empty"><Activity size={28}/>ยังไม่มีคำสั่ง</div>:snapshot.commands.map(c=><div className="activity-row" key={c.id}><div className="valve-icon"><Power size={18}/></div><div className="grow"><strong>{c.action==='start'?'เริ่มรดน้ำ':'หยุดรดน้ำ'} · ช่อง {c.channel}</strong><small>{new Date(c.created_at).toLocaleString('th-TH')} · {c.duration} วินาที</small></div><span className={'status '+c.status}>{statusText[c.status]}</span></div>)}</article>}

@@ -23,6 +23,7 @@ export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.g
  if(b.type==='panel'){
   const a=b.action;
   if(!m||device.profile!=='SINGLE_PUMP'||typeof a!=='string'||!permit(a,m)||!device.last_seen||now-Date.parse(device.last_seen)>45000||b.boot!==m.boot)throw new ApiError(409,'อุปกรณ์ยังไม่พร้อม กรุณารอข้อมูลล่าสุด');
+  if(['arm','autoOn'].includes(a)&&now-Date.parse(device.last_seen)>=10000)throw new ApiError(409,'รอข้อมูลล่าสุดจากบอร์ด');
   if(a!=='lock'&&(pending(p,m,now)||(p.rev||'')!==b.rev))throw new ApiError(409,'รอผลจากบอร์ดหรือรีเฟรชก่อนลองอีกครั้ง');
   if(a==='ota'&&(device.id!=='watering-001'||device.relays.some(Boolean)||now-Date.parse(device.last_seen)>20000||b.target!==currentRelease.build))throw new ApiError(409,'กรุณาตรวจรุ่น สถานะปั๊ม และการเชื่อมต่อ');
   const calibration=['dry','wet','clear'].includes(a);
@@ -44,7 +45,7 @@ export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.g
   if(!rows.length)throw new ApiError(409,'สถานะเครื่องเปลี่ยนแล้ว ลองใหม่อีกครั้ง');
   return Response.json({ok:true})
  }
- if(b.type==='command'&&b.command?.action==='start'&&m&&(!m.armed||!m.ready||pending(p,m,now)||now-Date.parse(device.last_seen)>30000))throw new ApiError(409,'รอเครื่องยืนยันว่าพร้อมรับคำสั่ง');
+ if(b.type==='command'&&b.command?.action==='start'&&device.profile==='SINGLE_PUMP'&&device.id!=='mock-002'&&(!m||!m.low||!m.armed||!m.ready||pending(p,m,now)||!device.last_seen||now-Date.parse(device.last_seen)>=10000))throw new ApiError(409,'รอเครื่องยืนยันว่าพร้อมรับคำสั่ง');
  if(b.type==='delete'){if(b.confirm!==true)throw new ApiError(400,'Confirmation required');const ok=await rest('rpc/sw_remove_device','POST',{p_owner:owner,p_device:device.id});if(!ok)throw new ApiError(409,'ลบไม่ได้: กรุณาหยุดรดน้ำและลบตารางทั้งหมดก่อน');return Response.json({ok:true})}
  if(b.type==='profile'){
   if(device.id!=='mock-002'||typeof b.profile!=='string'||!Object.hasOwn(profiles,b.profile)||b.profile==='LOCKED')
