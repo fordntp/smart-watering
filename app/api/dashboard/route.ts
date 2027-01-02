@@ -32,7 +32,7 @@ export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.g
     if(a==='dry')next.dry=raw;else next.wet=raw;
     if(next.dry!=null&&next.wet!=null&&Math.abs(next.dry-next.wet)<10)throw new ApiError(409,'ค่าแห้งและเปียกใกล้กันเกินไป ลองวัดใหม่');
    }
-  }else Object.assign(next,{rev:crypto.randomUUID(),boot:m.boot,action:a,expires:now+45000});
+  }else Object.assign(next,{rev:crypto.randomUUID(),boot:m.boot,action:a,expires:now+(['airOn','airOff','soilOn','soilOff','rtcOn','rtcOff','all','none'].includes(a)?90000:45000)});
   const match=a==='lock'?'':p.rev?'&panel->>rev=eq.'+encodeURIComponent(p.rev):'&panel->>rev=is.null';
   const rows=await rest('sw_devices?id=eq.'+encodeURIComponent(device.id)+'&owner_id=eq.'+encodeURIComponent(owner)+'&enabled=eq.true&profile=eq.SINGLE_PUMP&select=id'+match,'PATCH',{panel:next});
   if(!rows.length)throw new ApiError(409,'สถานะเครื่องเปลี่ยนแล้ว ลองใหม่อีกครั้ง');

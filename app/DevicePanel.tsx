@@ -8,14 +8,17 @@ export function DevicePanel({d,now,busy,send,test}:{d:Device;now:number;busy:boo
  const r=d.reading,m=r?.meta,p=d.panel||{},age=d.last_seen?Math.max(0,Math.floor((now-Date.parse(d.last_seen))/1000)):Infinity;
  const live=age<45, waiting=!!m&&pending(p,m,now),blocked=busy||!live||waiting;
  const validRaw=r?.raw!=null&&r.raw>0&&r.raw<1023;
- const ack=m&&p.rev&&m.boot===p.boot?(waiting?'ส่งคำขอแล้ว กำลังรอเครื่องยืนยัน':p.rev===m.ack?(m.ok?'เครื่องยืนยันการตั้งค่าแล้ว':'เครื่องไม่พร้อม ลองอีกครั้งเมื่อปั๊มหยุด'):'คำขอหมดเวลา กรุณาตรวจสถานะก่อนลองใหม่'):'';
+ const sensorName:Record<string,string>={airOn:'เปิด DHT11',airOff:'ปิด DHT11',soilOn:'เปิดเซ็นเซอร์ดิน',soilOff:'ปิดเซ็นเซอร์ดิน',rtcOn:'เปิดนาฬิกา DS1302',rtcOff:'ปิดนาฬิกา DS1302',all:'เปิดเซ็นเซอร์ทั้ง 3 ตัว',none:'ปิดเซ็นเซอร์ทั้งหมด'};
+ const sensor=sensorName[p.action||''];
+ const failed=sensor?'คำสั่ง'+sensor+' หมดเวลาก่อนเครื่องทำตามคำสั่ง ลองสั่งจากหน้าเครื่องผ่าน SmartWatering-Setup':'เครื่องไม่รับคำสั่ง กรุณาตรวจสถานะล่าสุด';
+ const ack=m&&p.rev&&m.boot===p.boot?(waiting?'ส่งคำขอแล้ว กำลังรอเครื่องยืนยัน':p.rev===m.ack?(m.ok?'เครื่องยืนยันการตั้งค่าแล้ว':failed):'คำขอ'+(sensor||'')+' หมดเวลา ยังไม่ได้รับผลจากเครื่อง'):'';
  const ask=(a:string,t:string)=>{if(confirm(t))send(a)};
  const btn=(a:string,t:string,disabled=false)=> <button disabled={blocked||disabled} onClick={()=>send(a)}>{t}</button>;
  const relay=m?.armed?(m.wait?'รออีก '+m.wait+' วินาที':m.ready?'พร้อมรับคำสั่ง':d.relays[0]?'ส่งสัญญาณเปิดอยู่':'รอเครื่องพร้อม'):'ล็อกอยู่';
  const rows=m?[
   ['air','DHT11',r?.temperature==null?'รอค่าอุณหภูมิและความชื้น':r.temperature+' °C · '+r.humidity+' %RH'],
   ['soil','ความชื้นดิน',r?.raw==null?'รอค่า A0':'A0 '+r.raw+' / 1023 · '+(r.soil==null?'ยังไม่เทียบค่า':r.soil+'%')],
-  ['rtc','นาฬิกา DS1302',(m.rtc||'')+' '+['รอข้อมูล','อ่านไม่ได้หรือหยุดเดิน','ตรวจการเดิน','รอเวลาเน็ต','ตรงเวลาไทย ±2 นาที','เวลาไม่ตรง','เวลาไม่เดิน'][m.tick]]
+  ['rtc','นาฬิกา DS1302',(m.rtc||'')+' '+['รอข้อมูล','เวลาไม่ถูกต้องหรือนาฬิกาหยุดเดิน','ตรวจการเดิน','รอเวลาเน็ต','ตรงเวลาไทย ±2 นาที','เวลาไม่ตรง','เวลาไม่เดิน'][m.tick]]
  ]:[];
  return <div className="swpanel">
  <div className="swcard swconnect" role="status">
