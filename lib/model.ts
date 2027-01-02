@@ -1,7 +1,7 @@
 export type Schedule = {id:string; channel:1|2; time:string; days:number[]; duration:number; enabled:boolean};
-export type Reading = {temperature:number|null;humidity:number|null;soil:number|null;raw:number|null;at:string};
+export type Reading = {meta?:import("./panel").Telemetry;temperature:number|null;humidity:number|null;soil:number|null;raw:number|null;at:string};
 export type Command = {id:string;channel:1|2;action:'start'|'stop';duration:number;status:'pending'|'claimed'|'completed'|'expired'|'failed';created_at:string;expires_at:string};
-export type Device = {profile?:Profile;id:string;name:string;last_seen:string|null;reading:Reading|null;relays:boolean[];rtc_valid:boolean;schedules:Schedule[]};
+export type Device = {panel?:import("./panel").Panel;profile?:Profile;id:string;name:string;last_seen:string|null;reading:Reading|null;relays:boolean[];rtc_valid:boolean;schedules:Schedule[]};
 export type Snapshot = {device:Device;history:Reading[];commands:Command[]};
 export const MAX_SECONDS=30;
 export const DAYS=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];

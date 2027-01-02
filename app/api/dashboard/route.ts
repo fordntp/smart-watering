@@ -1,9 +1,10 @@
+import {pending,permit,telemetry,type Panel} from '../../../lib/panel';
 import {user,rest,errorResponse,json,ApiError} from '../../../lib/server';
 import {sameOrigin} from '../../../lib/session';
 import {allows,profiles,validCommand,validSchedule} from '../../../lib/model';
 async function owned(owner:string,id?:string){
  if(id&&!/^[a-zA-Z0-9-]{1,64}$/.test(id))throw new ApiError(400,'Invalid device ID');
- const rows=await rest('sw_devices?owner_id=eq.'+encodeURIComponent(owner)+(id?'&id=eq.'+encodeURIComponent(id):'')+'&enabled=eq.true&select=id,profile,name,last_seen,reading,relays,rtc_valid,schedules&order=name&limit=1');
+ const rows=await rest('sw_devices?owner_id=eq.'+encodeURIComponent(owner)+(id?'&id=eq.'+encodeURIComponent(id):'')+'&enabled=eq.true&select=id,profile,name,last_seen,reading,relays,rtc_valid,schedules,panel&order=name&limit=1');
  if(!rows.length)throw new ApiError(404,'No device provisioned');return rows[0];
 }
 export async function GET(req:Request){try{
@@ -16,6 +17,28 @@ export async function GET(req:Request){try{
  return Response.json({device,history:history.reverse(),commands,devices},{headers:{'Cache-Control':'no-store'}})
  }catch(e){return errorResponse(e)}}
 export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.get('authorization')||''))sameOrigin(req);const owner=await user(req),b=await json(req);if(typeof b?.device_id!=='string')throw new ApiError(400,'Device ID required');const device=await owned(owner,b.device_id);
+ const m=telemetry(device.reading?.meta),p:Panel=device.panel||{},now=Date.now();
+ if(b.type==='panel'){
+  const a=b.action;
+  if(!m||device.profile!=='SINGLE_PUMP'||typeof a!=='string'||!permit(a,m)||!device.last_seen||now-Date.parse(device.last_seen)>45000||b.boot!==m.boot)throw new ApiError(409,'อุปกรณ์ยังไม่พร้อม กรุณารอข้อมูลล่าสุด');
+  if(a!=='lock'&&(pending(p,m,now)||(p.rev||'')!==b.rev))throw new ApiError(409,'รอผลจากบอร์ดหรือรีเฟรชก่อนลองอีกครั้ง');
+  const calibration=['dry','wet','clear'].includes(a);
+  const next={...p};
+  if(calibration){
+   const raw=device.reading.raw;
+   if(a==='clear'){delete next.dry;delete next.wet}
+   else {
+    if(!(m.mask&2)||!Number.isInteger(raw)||raw<=0||raw>=1023)throw new ApiError(409,'ยังไม่มีค่า A0 ที่ใช้ได้');
+    if(a==='dry')next.dry=raw;else next.wet=raw;
+    if(next.dry!=null&&next.wet!=null&&Math.abs(next.dry-next.wet)<10)throw new ApiError(409,'ค่าแห้งและเปียกใกล้กันเกินไป ลองวัดใหม่');
+   }
+  }else Object.assign(next,{rev:crypto.randomUUID(),boot:m.boot,action:a,expires:now+45000});
+  const match=a==='lock'?'':p.rev?'&panel->>rev=eq.'+encodeURIComponent(p.rev):'&panel->>rev=is.null';
+  const rows=await rest('sw_devices?id=eq.'+encodeURIComponent(device.id)+'&owner_id=eq.'+encodeURIComponent(owner)+'&enabled=eq.true&profile=eq.SINGLE_PUMP&select=id'+match,'PATCH',{panel:next});
+  if(!rows.length)throw new ApiError(409,'สถานะเครื่องเปลี่ยนแล้ว ลองใหม่อีกครั้ง');
+  return Response.json({ok:true})
+ }
+ if(b.type==='command'&&b.command?.action==='start'&&m&&(!m.armed||!m.ready||pending(p,m,now)||now-Date.parse(device.last_seen)>30000))throw new ApiError(409,'รอเครื่องยืนยันว่าพร้อมรับคำสั่ง');
  if(b.type==='delete'){if(b.confirm!==true)throw new ApiError(400,'Confirmation required');const ok=await rest('rpc/sw_remove_device','POST',{p_owner:owner,p_device:device.id});if(!ok)throw new ApiError(409,'ลบไม่ได้: กรุณาหยุดรดน้ำและลบตารางทั้งหมดก่อน');return Response.json({ok:true})}
  if(b.type==='profile'){
   if(device.id!=='mock-002'||typeof b.profile!=='string'||!Object.hasOwn(profiles,b.profile)||b.profile==='LOCKED')
