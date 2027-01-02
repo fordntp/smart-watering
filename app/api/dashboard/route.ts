@@ -1,4 +1,4 @@
-import {pending,permit,telemetry,type Panel} from '../../../lib/panel';
+import {currentRelease,installing,pending,permit,telemetry,type Panel} from '../../../lib/panel';
 import {user,rest,errorResponse,json,ApiError} from '../../../lib/server';
 import {sameOrigin} from '../../../lib/session';
 import {allows,profiles,validCommand,validSchedule} from '../../../lib/model';
@@ -19,12 +19,16 @@ export async function GET(req:Request){try{
  }catch(e){return errorResponse(e)}}
 export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.get('authorization')||''))sameOrigin(req);const owner=await user(req),b=await json(req);if(typeof b?.device_id!=='string')throw new ApiError(400,'Device ID required');const device=await owned(owner,b.device_id);
  const m=telemetry(device.reading?.meta),p:Panel=device.panel||{},now=Date.now();
+ if(m&&installing(p,m,now)&&!(b.type==='panel'&&b.action==='lock'))throw new ApiError(409,'กำลังอัปเดต รอเครื่องกลับมาออนไลน์');
  if(b.type==='panel'){
   const a=b.action;
   if(!m||device.profile!=='SINGLE_PUMP'||typeof a!=='string'||!permit(a,m)||!device.last_seen||now-Date.parse(device.last_seen)>45000||b.boot!==m.boot)throw new ApiError(409,'อุปกรณ์ยังไม่พร้อม กรุณารอข้อมูลล่าสุด');
   if(a!=='lock'&&(pending(p,m,now)||(p.rev||'')!==b.rev))throw new ApiError(409,'รอผลจากบอร์ดหรือรีเฟรชก่อนลองอีกครั้ง');
+  if(a==='ota'&&(device.id!=='watering-001'||device.relays.some(Boolean)||now-Date.parse(device.last_seen)>20000||b.target!==currentRelease.build))throw new ApiError(409,'กรุณาตรวจรุ่น สถานะปั๊ม และการเชื่อมต่อ');
   const calibration=['dry','wet','clear'].includes(a);
   const next={...p};
+  if(a==='ota')next.target=currentRelease.build;
+  else delete next.target;
   if(calibration){
    const raw=device.reading.raw;
    if(a==='clear'){delete next.dry;delete next.wet}
@@ -34,6 +38,7 @@ export async function POST(req:Request){try{if(!/^Bearer .+$/.test(req.headers.g
     if(next.dry!=null&&next.wet!=null&&Math.abs(next.dry-next.wet)<10)throw new ApiError(409,'ค่าแห้งและเปียกใกล้กันเกินไป ลองวัดใหม่');
    }
   }else Object.assign(next,{rev:crypto.randomUUID(),boot:m.boot,action:a,expires:now+(['airOn','airOff','soilOn','soilOff','rtcOn','rtcOff','all','none'].includes(a)?90000:45000)});
+  if(a==='ota')next.expires=now+180000;
   const match=a==='lock'?'':p.rev?'&panel->>rev=eq.'+encodeURIComponent(p.rev):'&panel->>rev=is.null';
   const rows=await rest('sw_devices?id=eq.'+encodeURIComponent(device.id)+'&owner_id=eq.'+encodeURIComponent(owner)+'&enabled=eq.true&profile=eq.SINGLE_PUMP&select=id'+match,'PATCH',{panel:next});
   if(!rows.length)throw new ApiError(409,'สถานะเครื่องเปลี่ยนแล้ว ลองใหม่อีกครั้ง');

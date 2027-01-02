@@ -1,12 +1,15 @@
 'use client';
 import {Activity, Wifi, LockKeyhole, SlidersHorizontal, CheckCircle2, Radio, Timer} from 'lucide-react';
 import type {Device} from '../lib/model';
-import {pending} from '../lib/panel';
+import {currentRelease,installing,otaReady,pending} from '../lib/panel';
 import './device-panel.css';
 
 export function DevicePanel({d,now,busy,send,test}:{d:Device;now:number;busy:boolean;send:(a:string)=>void;test:()=>void}){
  const r=d.reading,m=r?.meta,p=d.panel||{},age=d.last_seen?Math.max(0,Math.floor((now-Date.parse(d.last_seen))/1000)):Infinity;
- const live=age<45, waiting=!!m&&pending(p,m,now),blocked=busy||!live||waiting;
+ const live=age<45, waiting=!!m&&pending(p,m,now),updating=!!m&&installing(p,m,now),blocked=busy||!live||waiting||updating;
+ const otaRequest=p.action==='ota'&&p.target===currentRelease.build;
+ const installed=otaRequest&&m&&p.boot!==m.boot&&m.fw===currentRelease.version;
+ const locked=m&&!m.armed&&!m.auto&&!d.relays.some(Boolean);
  const validRaw=r?.raw!=null&&r.raw>0&&r.raw<1023;
  const sensorName:Record<string,string>={airOn:'เปิด DHT11',airOff:'ปิด DHT11',soilOn:'เปิดเซ็นเซอร์ดิน',soilOff:'ปิดเซ็นเซอร์ดิน',rtcOn:'เปิดนาฬิกา DS1302',rtcOff:'ปิดนาฬิกา DS1302',all:'เปิดเซ็นเซอร์ทั้ง 3 ตัว',none:'ปิดเซ็นเซอร์ทั้งหมด'};
  const sensor=sensorName[p.action||''];
@@ -30,7 +33,18 @@ export function DevicePanel({d,now,busy,send,test}:{d:Device;now:number;busy:boo
  <a href="http://192.168.4.1/wifi" target="_blank" rel="noreferrer">เปิดหน้าตั้งค่า Wi-Fi บนเครื่อง ↗</a>
  <p>เลือก Wi-Fi 2.4 GHz เมื่อเครื่องยืนยันแล้วให้ต่อมือถือกลับอินเทอร์เน็ตและตรวจเวลาล่าสุดด้านบน</p></details></div>
  {!m?<div className="swcard"><h2>เตรียมเครื่องสำหรับการตั้งค่าผ่านแอป</h2><p>ต้องใช้เฟิร์มแวร์ v4 และรอให้เครื่องส่งข้อมูลรอบแรก หากใช้ v3 อยู่ ให้อัปเดตผ่าน Wi-Fi ที่หน้าบอร์ด ขณะปิดโหลดและล็อกปั๊ม</p></div>:<>
- {ack&&<div className="swack" role="status">{waiting?<Radio size={18}/>:m.ok&&p.rev===m.ack?<CheckCircle2 size={18}/>:<Activity size={18}/>}{ack}</div>}
+ {d.id==='watering-001'&&<section className="swcard" aria-label="อัปเดตเฟิร์มแวร์">
+ <div className="swline"><h2>เฟิร์มแวร์</h2><strong>{m?'รุ่น '+m.fw:'รอข้อมูล'}</strong></div>
+ {!m||m.fw==='4.0'?<p>ติดตั้งรุ่น 5.0 ที่เครื่องหนึ่งครั้ง เพื่อเปิดใช้งานการอัปเดตจากแอป</p>:
+ m.ota==='config'?<p>บันทึกค่าประจำเครื่องไม่สำเร็จ ตรวจไฟล์ตั้งค่าเดิมก่อนอัปเดต</p>:
+ m.fw===currentRelease.version?<p role="status">{installed?'อัปเดตสำเร็จ เครื่องยืนยันรุ่น '+m.fw:'เป็นรุ่นล่าสุดแล้ว'}{m.syncMs?' · รอบส่งข้อมูลล่าสุด '+m.syncMs+' มิลลิวินาที':''}</p>:
+ updating?<p role="status">{waiting?'ส่งคำขอแล้ว รอเครื่องตอบรับ':'เครื่องรับคำขอแล้ว กำลังรอการดาวน์โหลด ตรวจลายเซ็น และเริ่มใหม่'} โปรดอย่าตัดไฟ</p>:
+ <><p>รุ่น {currentRelease.version} · ดูเวลาที่ใช้ส่งข้อมูลแต่ละรอบได้ในแอป</p>
+ {otaRequest&&<p role="alert">{m.ota==='failed'?'เครื่องอัปเดตไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตและพื้นที่ว่าง':'ยังไม่ได้รับการยืนยันรุ่นใหม่ ตรวจว่าเครื่องออนไลน์ก่อนลองอีกครั้ง'}</p>}
+ <p>{!live||age>=20?'รอข้อมูลล่าสุดจากเครื่อง':!locked?'หยุดและล็อกปั๊มก่อนอัปเดต':'ตรวจว่าสวิตช์ทั้งสองอยู่ OFF ปั๊มหยุดจริง และมีไฟเลี้ยงเพียงพอจนเครื่องเริ่มใหม่'}</p>
+ <button className="swmain" disabled={blocked||age>=20||!locked||!otaReady(m)} onClick={()=>ask('ota','ยืนยันว่าปั๊มหยุด สวิตช์ทั้งสองอยู่ OFF และจะไม่ตัดไฟระหว่างติดตั้งรุ่น '+currentRelease.version+' ใช่ไหม?')}>อัปเดตตอนนี้</button></>}
+ </section>}
+ {!otaRequest&&ack&&<div className="swack" role="status">{waiting?<Radio size={18}/>:m.ok&&p.rev===m.ack?<CheckCircle2 size={18}/>:<Activity size={18}/>}{ack}</div>}
  <div className="swgrid"><div className="swcard"><h2><SlidersHorizontal size={19}/>เซ็นเซอร์</h2>
  <p>สถานะด้านล่างมาจากบอร์ด การเปิดหรือปิดจากหน้านี้มีผลจนกว่าเครื่องจะเริ่มใหม่</p>
  {rows.map(([a,t,v],i)=>{const on=!!(m.mask&(1<<i));return <div className="swline swrow" key={a}><div><b>{t}</b><p>{on?'เปิดอยู่ · '+v:'ปิดอยู่'}</p></div>

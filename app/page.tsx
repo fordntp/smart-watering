@@ -1,5 +1,5 @@
 'use client';
-import {pending} from '../lib/panel';
+import {pending,currentRelease} from '../lib/panel';
 import {DevicePanel} from './DevicePanel';
 import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowUpRight,CalendarClock,Check,CircleHelp,Clock,Cloud,CloudOff,Droplets,LayoutDashboard,Leaf,LogOut,Menu,Plus,Power,Settings2,Sprout,Thermometer,Trash2,Wifi,X} from 'lucide-react';
@@ -78,7 +78,7 @@ export default function Home(){
  }
  async function panelAction(action:string){
   if(busy||!live.current||!d.id)return;setBusy(true);setError('');setNotice('');
-  try{setNotice('กำลังส่งคำสั่ง…');await api('/api/dashboard',{type:'panel',device_id:d.id,action,boot:r?.meta?.boot,rev:d.panel?.rev||''});await loadDashboard();setNotice('');
+  try{setNotice('กำลังส่งคำสั่ง…');await api('/api/dashboard',{type:'panel',device_id:d.id,action,...(action==='ota'?{target:currentRelease.build}:{}),boot:r?.meta?.boot,rev:d.panel?.rev||''});await loadDashboard();setNotice('');
    if(['dry','wet','clear'].includes(action))setNotice('บันทึกค่าแล้ว รอผลการวัดรอบถัดไป')
   }catch(e){setNotice('');setError((e as Error).message)}finally{setBusy(false)}
  }
